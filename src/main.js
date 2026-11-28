@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { needsCutout } from "./atlas-cutout.js";
 import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
 import { createBoard, setupWall } from "./board.js";
@@ -266,7 +267,17 @@ resize();
 // ---- Town (FBX) ----
 const texLoader = new THREE.TextureLoader();
 // the atlas cuts out leaves and fences (alphaTest), in the lamp shadows too
-const atlas = texLoader.load(TOWN.texture, () => markLampShadowsStale());
+let atlasLoaded;
+const atlasAlpha = new Promise((resolve) => (atlasLoaded = resolve)); // its alpha channel, or null (useSolidWhereOpaque)
+const atlas = texLoader.load(
+  TOWN.texture,
+  (t) => {
+    markLampShadowsStale();
+    atlasLoaded(readAlpha(t.image));
+  },
+  undefined,
+  () => atlasLoaded(null),
+);
 atlas.magFilter = THREE.NearestFilter;
 atlas.minFilter = THREE.NearestFilter;
 atlas.colorSpace = THREE.SRGBColorSpace;
@@ -593,6 +604,49 @@ function loadOriginalTown() {
 }
 
 const townMaterial = new THREE.MeshLambertMaterial({ map: atlas, alphaTest: 0.5, side: THREE.DoubleSide });
+// The same look without the cutout, for the parts whose texture has no see-through texel (grass, roads,
+// walls, roofs). They look exactly the same, but a material with a cutout may throw any pixel away, so
+// the GPU has to shade every pixel of it before knowing which one is in front. Without it, the hidden
+// ones are skipped early, and the shadow passes draw them without reading the atlas.
+const townSolidMaterial = new THREE.MeshLambertMaterial({ map: atlas, side: THREE.DoubleSide });
+
+// The atlas's alpha channel, one byte per texel from the top row, read once.
+function readAlpha(image) {
+  try {
+    const { width, height } = image;
+    const ctx = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0);
+    const rgba = ctx.getImageData(0, 0, width, height).data;
+    const alpha = new Uint8Array(width * height);
+    for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3];
+    return { alpha, width, height };
+  } catch {
+    return null; // can't read it: everything keeps the cutout, as before
+  }
+}
+
+// After the FBX is loaded: the solid material where the atlas has no see-through texel, and flat
+// ground no longer casts a shadow (lying flat, it can only shadow what is under it, and nothing is).
+function useSolidWhereOpaque(root, atlasInfo) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  root.traverse((o) => {
+    if (!o.isMesh || o.material !== townMaterial) return;
+    const uv = o.geometry.attributes.uv;
+    if (atlasInfo && uv && !needsCutout(uvArray(uv), atlasInfo.alpha, atlasInfo.width, atlasInfo.height)) o.material = townSolidMaterial;
+    box.setFromObject(o);
+    const size = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+    if (box.max.y - box.min.y <= size * 1e-3) o.castShadow = false;
+  });
+}
+// The UVs as a plain [u, v, u, v, …] array (they can come interleaved or normalized)
+function uvArray(attr) {
+  if (!attr.isInterleavedBufferAttribute && !attr.normalized && attr.itemSize === 2) return attr.array;
+  const out = new Float32Array(attr.count * 2);
+  for (let i = 0; i < attr.count; i++) (out[i * 2] = attr.getX(i)), (out[i * 2 + 1] = attr.getY(i));
+  return out;
+}
+
 new FBXLoader(manager).load(
   TOWN.fbx,
   (fbx) => {
@@ -622,7 +676,11 @@ new FBXLoader(manager).load(
         waterMeshes.add(o);
       }
     });
-    prepareTown(fbx);
+    // the atlas is small and usually here first; without it everything keeps the cutout
+    atlasAlpha.then((atlasInfo) => {
+      useSolidWhereOpaque(fbx, atlasInfo);
+      prepareTown(fbx);
+    });
   },
   undefined,
   () => loadOriginalTown(), // local file doesn't exist (e.g. published site)
