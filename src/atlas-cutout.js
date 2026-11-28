@@ -35,7 +35,8 @@ export function uvTexelBox(uvs, width, height) {
 export function needsCutout(uvs, alpha, width, height, cutoff = 0.5) {
   if (!uvs || !uvs.length || !alpha || alpha.length < width * height) return true;
   const box = uvTexelBox(uvs, width, height);
-  if (!box) return true;
+  // no box, or an empty one (UVs on a single texel border: the pull-in crosses over): can't tell
+  if (!box || box.x0 > box.x1 || box.y0 > box.y1) return true;
   const min = cutoff * 255;
   for (let y = box.y0; y <= box.y1; y++)
     for (let x = box.x0, row = y * width; x <= box.x1; x++)

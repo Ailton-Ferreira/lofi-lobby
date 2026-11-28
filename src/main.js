@@ -268,7 +268,12 @@ resize();
 const texLoader = new THREE.TextureLoader();
 // the atlas cuts out leaves and fences (alphaTest), in the lamp shadows too
 let atlasLoaded;
-const atlasAlpha = new Promise((resolve) => (atlasLoaded = resolve)); // its alpha channel, or null (useSolidWhereOpaque)
+// its alpha channel (useSolidWhereOpaque), or null: it failed, or didn't come in 10 s (then the
+// town is drawn with the cutout everywhere, as before, rather than not at all)
+const atlasAlpha = Promise.race([
+  new Promise((resolve) => (atlasLoaded = resolve)),
+  new Promise((resolve) => setTimeout(() => resolve(null), 10_000)),
+]);
 const atlas = texLoader.load(
   TOWN.texture,
   (t) => {
@@ -444,31 +449,65 @@ function mergeTown(root) {
       .map(([n, a]) => `${n}:${a.itemSize}:${a.array.constructor.name}:${a.normalized}`)
       .sort()
       .join();
-    const key = [o.material.uuid, o.castShadow, o.receiveShadow, o.renderOrder, attrs,
-      Math.floor(center.x / TOWN_CHUNK), Math.floor(center.z / TOWN_CHUNK)].join("|");
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(o);
+    const add = (material, keep) => {
+      const key = [material.uuid, o.castShadow, o.receiveShadow, o.renderOrder, attrs,
+        Math.floor(center.x / TOWN_CHUNK), Math.floor(center.z / TOWN_CHUNK)].join("|");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ o, material, keep });
+    };
+    // a mesh that is solid in some triangles and cut out in others (useSolidWhereOpaque) goes in two
+    // halves, each with its material; the original stays whole for the rays
+    if (o.userData.solidTriangles) add(townSolidMaterial, 1), add(townMaterial, 0);
+    else add(o.material, null);
   });
-  for (const meshes of groups.values()) {
-    const indexed = meshes.every((o) => o.geometry.index);
-    const geos = meshes.map((o) => bakeGeometry(o, indexed));
+  for (const pieces of groups.values()) {
+    const indexed = pieces.every(({ o }) => o.geometry.index);
+    const geos = pieces.map((piece) => bakePiece(piece, indexed));
     const merged = mergeGeometries(geos);
     geos.forEach((g) => g.dispose());
     if (!merged) {
-      townDrawn.push(...meshes);
+      for (const piece of pieces) {
+        if (piece.keep == null) townDrawn.push(piece.o);
+        else drawBaked(bakePiece(piece, !!piece.o.geometry.index), piece); // half a mesh: drawn on its own
+      }
       continue;
     }
-    const first = meshes[0];
-    const mesh = new THREE.Mesh(merged, first.material);
-    mesh.name = "TownMerged";
-    mesh.castShadow = first.castShadow;
-    mesh.receiveShadow = first.receiveShadow;
-    mesh.renderOrder = first.renderOrder;
-    mesh.matrixAutoUpdate = false; // the geometry is already in world space
-    lobbyRoot.add(mesh);
-    townDrawn.push(mesh);
-    for (const o of meshes) o.visible = false;
+    drawBaked(merged, pieces[0]);
+    for (const { o } of pieces) o.visible = false;
   }
+}
+// A world-space geometry added to the town as one drawn mesh, with the piece's material and settings.
+function drawBaked(geometry, { o, material }) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = "TownMerged";
+  mesh.castShadow = o.castShadow;
+  mesh.receiveShadow = o.receiveShadow;
+  mesh.renderOrder = o.renderOrder;
+  mesh.matrixAutoUpdate = false; // the geometry is already in world space
+  lobbyRoot.add(mesh);
+  townDrawn.push(mesh);
+  o.visible = false;
+}
+// A piece's geometry in world space: the whole mesh, or only its triangles marked `keep` (1 solid,
+// 0 cut out) in o.userData.solidTriangles.
+function bakePiece({ o, keep }, indexed) {
+  const g = bakeGeometry(o, indexed);
+  if (keep == null) return g;
+  const flags = o.userData.solidTriangles;
+  if (g.index) {
+    const ix = g.index.array, kept = [];
+    for (let t = 0; t < flags.length; t++) if (flags[t] === keep) kept.push(ix[t * 3], ix[t * 3 + 1], ix[t * 3 + 2]);
+    g.setIndex(kept);
+    return g;
+  }
+  // not indexed: three vertices a triangle, in the same order as the flags
+  for (const [name, a] of Object.entries(g.attributes)) {
+    const s = a.itemSize * 3, out = new a.array.constructor(flags.reduce((n, f) => n + (f === keep), 0) * s);
+    let w = 0;
+    for (let t = 0; t < flags.length; t++) if (flags[t] === keep) out.set(a.array.subarray(t * s, t * s + s), (w++) * s);
+    g.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize, a.normalized));
+  }
+  return g;
 }
 // A copy of the mesh's geometry in world space, with only what drawing needs.
 function bakeGeometry(o, indexed) {
@@ -632,12 +671,35 @@ function useSolidWhereOpaque(root, atlasInfo) {
   const box = new THREE.Box3();
   root.traverse((o) => {
     if (!o.isMesh || o.material !== townMaterial) return;
-    const uv = o.geometry.attributes.uv;
-    if (atlasInfo && uv && !needsCutout(uvArray(uv), atlasInfo.alpha, atlasInfo.width, atlasInfo.height)) o.material = townSolidMaterial;
+    // per triangle, not per mesh: a house is one mesh, and its walls and roof are solid even where
+    // its window frames or eaves are cut out
+    const solid = solidTriangles(o, atlasInfo);
+    const count = solid ? solid.reduce((n, f) => n + f, 0) : 0;
+    if (count && count === solid.length) o.material = townSolidMaterial;
+    else if (count) o.userData.solidTriangles = solid; // mergeTown draws it in two halves
     box.setFromObject(o);
     const size = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
     if (box.max.y - box.min.y <= size * 1e-3) o.castShadow = false;
   });
+}
+// For each triangle of the mesh: 1 if every texel it shows is opaque, else 0 (null: can't tell)
+function solidTriangles(o, atlasInfo) {
+  const uv = o.geometry.attributes.uv;
+  if (!atlasInfo || !uv) return null;
+  const uvs = uvArray(uv);
+  const ix = o.geometry.index?.array;
+  const count = Math.floor((ix ? ix.length : uv.count) / 3);
+  const solid = new Uint8Array(count);
+  const tri = new Float32Array(6);
+  for (let t = 0; t < count; t++) {
+    for (let k = 0; k < 3; k++) {
+      const v = ix ? ix[t * 3 + k] : t * 3 + k;
+      tri[k * 2] = uvs[v * 2];
+      tri[k * 2 + 1] = uvs[v * 2 + 1];
+    }
+    solid[t] = needsCutout(tri, atlasInfo.alpha, atlasInfo.width, atlasInfo.height) ? 0 : 1;
+  }
+  return solid;
 }
 // The UVs as a plain [u, v, u, v, …] array (they can come interleaved or normalized)
 function uvArray(attr) {
@@ -649,7 +711,9 @@ function uvArray(attr) {
 
 new FBXLoader(manager).load(
   TOWN.fbx,
-  (fbx) => {
+  // the town waits for the atlas (small, and usually here first): its parts get their materials and
+  // the water and pond edge are known only together with the rest of the town (prepareTown)
+  (fbx) => atlasAlpha.then((atlasInfo) => {
     fbx.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = o.receiveShadow = true;
@@ -676,12 +740,9 @@ new FBXLoader(manager).load(
         waterMeshes.add(o);
       }
     });
-    // the atlas is small and usually here first; without it everything keeps the cutout
-    atlasAlpha.then((atlasInfo) => {
-      useSolidWhereOpaque(fbx, atlasInfo);
-      prepareTown(fbx);
-    });
-  },
+    useSolidWhereOpaque(fbx, atlasInfo);
+    prepareTown(fbx);
+  }),
   undefined,
   () => loadOriginalTown(), // local file doesn't exist (e.g. published site)
 );

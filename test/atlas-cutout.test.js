@@ -54,3 +54,19 @@ test("when it can't be told, the cutout stays", () => {
   assert.equal(needsCutout(texel(1, 1), new Uint8Array(3), W, H), true);
   assert.equal(needsCutout([NaN, 0, 0.1, 0.1], alpha, W, H), true);
 });
+
+test("UVs squeezed onto a texel border (a point or a line) keep the cutout", () => {
+  // the point (0.75, 0.875) is the corner between texels: the box comes out empty
+  assert.equal(needsCutout([0.75, 0.875, 0.75, 0.875, 0.75, 0.875], alpha, W, H), true);
+  const clear = new Uint8Array(W * H); // a fully see-through atlas
+  assert.equal(needsCutout([0.5, 0.2, 0.5, 0.4, 0.5, 0.3], clear, W, H), true, "a line on a border");
+});
+
+test("one triangle of a quad can be solid while the other is not", () => {
+  // the quad over texels (2, 0) and (3, 0): split along its diagonal, the left triangle only reaches (2, 0)
+  // when its UVs stay inside that texel
+  const left = [0.5, 0.76, 0.74, 0.76, 0.5, 0.99];
+  const right = [0.76, 0.76, 0.99, 0.76, 0.99, 0.99];
+  assert.equal(needsCutout(left, alpha, W, H), false);
+  assert.equal(needsCutout(right, alpha, W, H), true);
+});
