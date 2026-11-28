@@ -75,7 +75,8 @@ const confirmIcon = (name, label, question, fn, kind = "danger") => {
  *   send(msg) -> boolean (false when offline), paintName(el, color), showPrs(el, prs),
  *   login() and logout() (the GitHub login), say(text) (a system line in the room's chat),
  *   me() -> { name, color, prs, gender, cap }, look(gender, cap) -> Promise<canvas> (a trainer's
- *   front frame), elMsgs and elInput (the room chat's list and box)
+ *   front frame), elMsgs and elInput (the room chat's list and box),
+ *   playerActions(seen) -> [button] (optional: more buttons on a player's profile, for guests too)
  */
 export function setupSocial(game) {
   let account = null; // { n, login, at, medals } once this browser is logged in
@@ -171,10 +172,15 @@ export function setupSocial(game) {
     friendsCard.hidden = true;
     const asked = n >= 0 && game.send({ t: "profile", n });
     shown = asked ? n : "guest";
+    seenNow = seen;
     const body = seen.gender ? [$("div", { className: "body" }, lookOf(seen.gender, seen.cap))] : [];
-    profile.replaceChildren(head(seen, asked ? `#${n}` : ""), ...body);
+    const more = extraActions();
+    profile.replaceChildren(head(seen, asked ? `#${n}` : ""), ...body, ...(more.length ? [$("div", { className: "actions" }, ...more)] : []));
     profile.hidden = false;
   }
+  // the game's own buttons for the player on screen (e.g. a rock, paper, scissors challenge)
+  let seenNow = {};
+  const extraActions = () => game.playerActions?.(seenNow) || [];
   function drawProfile(m) {
     if (shown !== m.n) return;
     if (m.missing) return profile.replaceChildren(head({ name: "?" }, `#${m.n}`));
@@ -237,7 +243,7 @@ export function setupSocial(game) {
       head(m, `#${m.n}`, `since ${day(m.at)}${self ? ` · github @${m.login} (only you see this)` : ""}`),
       $("div", { className: "body" }, lookOf(m.gender, m.cap), side),
       ...about,
-      $("div", { className: "actions" }, ...acts),
+      $("div", { className: "actions" }, ...acts, ...extraActions()),
     );
   }
 
