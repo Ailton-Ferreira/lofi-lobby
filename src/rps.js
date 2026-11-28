@@ -3,7 +3,7 @@
 // result. Here: the challenge button on a player's profile, the invite card, a small panel with the
 // three hands (or keys 1, 2, 3) and the countdown, and the hands over both heads at the end.
 import "./rps.css";
-import { PICKS, RPS_FAR } from "./rps-rules.js";
+import { PICKS, RPS_NEAR, RPS_FAR } from "./rps-rules.js";
 
 const HAND = { rock: "✊", paper: "✋", scissors: "✌️" };
 const KEYS = { 1: "rock", 2: "paper", 3: "scissors" };
@@ -31,29 +31,33 @@ export function createRps(game) {
   const panel = $("div", { id: "rps", className: "glass", hidden: true });
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", "rock, paper, scissors");
-  document.body.append(panel);
+  invites.append(panel); // at the top, in the same stack as the invite cards
 
   // the match on screen: { vs, best, round, wins, until, mine, theyPicked, over, winner, canOffer, offer, offered }
   // or a challenge waiting for an answer: { vs, waiting: true, until }
   let match = null;
-  let ticked = 0; // the `until` a tick was already sent for
+  let lastTick = 0; // when the room was last asked to check the time or the distance
   const nameOf = (id) => game.player(id)?.name || "they";
   const colorOf = (id) => game.player(id)?.color || "";
-  const named = (id) => {
-    const b = $("b", { textContent: nameOf(id) }); // textContent: a name is a player's text
-    game.paintName(b, colorOf(id));
+  const named = (id, name = nameOf(id), color = colorOf(id)) => {
+    const b = $("b", { textContent: name }); // textContent: a name is a player's text
+    game.paintName(b, color);
     return b;
   };
   const send = (action, more = {}) => game.send({ t: "rps", action, ...more });
 
   // ---- the challenge button, on another player's profile ----
   function challengeButton(id) {
-    const b = $("button", { className: "ico main", type: "button", innerHTML: ICON_CHALLENGE, title: "rock, paper, scissors" });
-    b.setAttribute("aria-label", "challenge to rock, paper, scissors");
+    const o = game.player(id), me = game.me();
+    const near = Math.hypot(o.x - me.x, o.z - me.z) <= RPS_NEAR;
+    const label = near ? "challenge to rock, paper, scissors" : "rock, paper, scissors: walk closer to challenge them";
+    const b = $("button", { className: "ico main", type: "button", innerHTML: ICON_CHALLENGE, title: label, disabled: !near });
+    b.setAttribute("aria-label", label);
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       b.blur();
-      if (send("invite", { id })) b.classList.add("done");
+      // the profile gets out of the way of the game
+      if (send("invite", { id })) b.closest(".social-card")?.setAttribute("hidden", "");
     });
     return b;
   }
@@ -62,7 +66,7 @@ export function createRps(game) {
   function invited(m) {
     cardOf(m.from)?.remove();
     const card = $("div", { className: "glass invite rps-invite", title: "challenges you to rock, paper, scissors" },
-      $("span", { className: "glyph", textContent: HAND.rock }), named(m.from), $("small", { textContent: "rock, paper, scissors?" }));
+      $("span", { className: "glyph", textContent: HAND.rock }), named(m.from, String(m.name || nameOf(m.from)), String(m.color || colorOf(m.from))), $("small", { textContent: "rock, paper, scissors?" }));
     card.dataset.rps = m.from;
     const answer = (action, label, cls, text) => {
       const b = $("button", { className: "ico " + cls, type: "button", textContent: text, title: label });
@@ -71,7 +75,7 @@ export function createRps(game) {
       return b;
     };
     card.append(answer("accept", "play", "main", "✓"), answer("decline", "no, thanks", "danger", "✕"));
-    invites.append(card);
+    invites.insertBefore(card, panel);
     setTimeout(() => card.remove(), Math.max(0, (m.until ?? 0) - roomNow()) || 30_000);
   }
   const cardOf = (from) => [...invites.querySelectorAll(".rps-invite")].find((el) => el.dataset.rps === from);
@@ -113,7 +117,8 @@ export function createRps(game) {
       if (match.offer) {
         row.append($("small", { textContent: "best of 3?" }), button("yes", "main", () => send("best-of-3-yes")), button("no", "", () => (send("cancel"), end())));
       } else if (match.canOffer && !match.offered) {
-        row.append(button("best of 3?", "main", () => (send("best-of-3"), (match.offered = true), draw())));
+        // asked once; the room's answer ("offered") changes the panel
+        row.append(button("best of 3?", "main", (b) => send("best-of-3") && (b.disabled = true)));
       } else if (match.offered) row.append($("small", { textContent: "asked for a best of 3…" }));
       if (row.childElementCount) parts.push(row, $("p", { className: "time" }));
     }
@@ -122,7 +127,7 @@ export function createRps(game) {
   }
   const button = (text, cls, fn) => {
     const b = $("button", { type: "button", className: "word " + cls, textContent: text });
-    b.addEventListener("click", () => (b.blur(), fn()));
+    b.addEventListener("click", () => (b.blur(), fn(b)));
     return b;
   };
   function pickHand(pick) {
@@ -144,15 +149,13 @@ export function createRps(game) {
       const left = Math.max(0, Math.ceil((match.until - roomNow()) / 1000));
       const el = panel.querySelector(".time");
       if (el) el.textContent = `${left}s`;
-      if (left === 0 && ticked !== match.until) {
-        ticked = match.until;
-        send("tick");
-      }
-      // walked too far apart: the room ends it (it checks the distance itself)
-      const o = !match.waiting && !match.farSent && game.player(match.vs);
+      // time up, or walked too far apart: ask the room (it checks with its own clock and positions),
+      // again every 2 s until it answers
+      const o = !match.waiting && game.player(match.vs);
       const me = game.me();
-      if (o && Math.hypot(o.x - me.x, o.z - me.z) > RPS_FAR) {
-        match.farSent = true;
+      const far = o && Math.hypot(o.x - me.x, o.z - me.z) > RPS_FAR;
+      if ((left === 0 || far) && Date.now() - lastTick > 2000) {
+        lastTick = Date.now();
         send("tick");
       }
     };
@@ -173,7 +176,7 @@ export function createRps(game) {
 
   const ENDED = {
     declined: (vs) => `${vs} said no to rock, paper, scissors`,
-    busy: (vs) => `${vs} is playing with someone else`,
+    busy: (vs) => `${vs} can't play right now`,
     left: (vs) => `the rock, paper, scissors with ${vs} is over`,
     far: (vs) => `you and ${vs} walked too far apart: game over`,
     done: () => "",
@@ -196,7 +199,7 @@ export function createRps(game) {
         draw();
         break;
       case "start": {
-        cardOf(m.vs)?.remove();
+        for (const el of invites.querySelectorAll(".rps-invite")) el.remove(); // playing now: no other challenges
         const again = match && match.vs === m.vs && !match.waiting;
         match = { vs: m.vs, best: m.best, round: m.round, wins: m.wins, until: m.until, mine: null, theyPicked: false, over: false };
         game.say(again ? `best of 3 with ${nameOf(m.vs)}: first to 2` : `rock, paper, scissors with ${nameOf(m.vs)}: pick one (${game.touch ? "tap a hand" : "1, 2 or 3"})`);

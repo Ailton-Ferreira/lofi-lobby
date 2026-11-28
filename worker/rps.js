@@ -9,7 +9,7 @@
 //                     { t: "rps", action: "throw", pick }   (rock | paper | scissors, once a round)
 //                     { t: "rps", action: "best-of-3" }   (the loser of a one-round match asks for more)
 //                     { t: "rps", action: "best-of-3-yes" }   (the winner says yes)
-//                     { t: "rps", action: "cancel" }   (take your invite back, leave the match, or say no to a best of 3)
+//                     { t: "rps", action: "cancel" }   (take your challenge back, or leave the match / say no to a best of 3)
 //                     { t: "rps", action: "tick" }   (a countdown on screen reached 0: the room checks the time itself)
 //   server -> client: { t: "rps", kind: "invite", from, name, color, until } | { kind: "gone", from }   (an invite to you, or it is gone)
 //                     { kind: "sent", to, until }   (your invite is waiting)
@@ -17,10 +17,10 @@
 //                     { kind: "picked", pick } | { kind: "ready", id }   (your pick is in; the other picked, not saying what)
 //                     { kind: "result", vs, picks, winner, over, canOffer, a, b, best, round, wins, until }
 //                     { kind: "offer", from, until } | { kind: "offered", until }   (a best of 3 is asked for)
-//                     { kind: "end", vs, reason, winner? }   (declined | busy | timeout | left | far | done)
+//                     { kind: "end", vs, reason, winner? }   (declined | busy | timeout | left | far | done; busy: they can't play now)
 //                     { kind: "error", msg }
 import {
-  emptyState, invite, accept, decline, throwPick, offerBestOf3, acceptBestOf3, quit, expire, matchOf, playersIn,
+  emptyState, invite, accept, decline, cancel, throwPick, offerBestOf3, acceptBestOf3, quit, expire, matchOf, playersIn,
   RPS_NEAR, RPS_FAR,
 } from "../src/rps-rules.js";
 
@@ -29,6 +29,14 @@ const playerId = (v) => (typeof v === "string" && v.length > 0 && v.length <= 16
 
 export function installRps(Room, { roomOf }) {
   Object.assign(Room.prototype, {
+    // Every step reads "rps", changes it and writes it back. Storage keeps other events out while it
+    // works, but not two steps started by the same event (leave() runs for several sockets in one
+    // alarm, kick or broadcast), so the steps wait for each other here.
+    rpsStep(fn) {
+      const run = (this.rpsQueue || Promise.resolve()).then(fn);
+      this.rpsQueue = run.catch(() => {});
+      return run;
+    },
     // the joined, connected player with this connection id: { ws, p }, or null
     rpsPlayer(id) {
       if (!id) return null;
@@ -52,7 +60,10 @@ export function installRps(Room, { roomOf }) {
       }
     },
 
-    async rpsMessage(ws, p, m) {
+    rpsMessage(ws, p, m) {
+      return this.rpsStep(() => this.rpsMessageNow(ws, p, m));
+    },
+    async rpsMessageNow(ws, p, m) {
       const now = Date.now();
       const error = (msg) => { try { ws.send(JSON.stringify({ t: "rps", kind: "error", msg })); } catch {} };
       const before = await this.rpsLoad();
@@ -83,28 +94,33 @@ export function installRps(Room, { roomOf }) {
         else if (!near(t.p, RPS_NEAR)) error("walk closer to them first");
         else if (action === "invite") run(invite(s, p.id, t.p.id, now, { name: p.name, color: p.color }));
         else run(accept(s, p.id, t.p.id, now));
-      } else if (action === "decline") run(decline(s, p.id, playerId(m.id)));
+      } else if (action === "decline") run(decline(s, p.id, playerId(m.id), now));
       else if (action === "throw") {
         if (stillTogether()) run(throwPick(s, p.id, typeof m.pick === "string" ? m.pick : "", now));
       } else if (action === "best-of-3") {
         if (stillTogether()) run(offerBestOf3(s, p.id, now));
       } else if (action === "best-of-3-yes") {
         if (stillTogether()) run(acceptBestOf3(s, p.id, now));
-      } else if (action === "cancel") run(quit(s, p.id, "left"));
+      } else if (action === "cancel") run(cancel(s, p.id));
       else if (action === "tick") stillTogether();
       else return;
       await this.rpsSave(before, s, out);
     },
 
     // the player left the room (closed the tab, lost the connection, went to another scene)
-    async rpsLeave(id) {
-      const before = await this.rpsLoad();
-      const r = quit(before, id, "left");
-      await this.rpsSave(before, r.state, r.out);
+    rpsLeave(id) {
+      return this.rpsStep(async () => {
+        const before = await this.rpsLoad();
+        const r = quit(before, id, "left");
+        await this.rpsSave(before, r.state, r.out);
+      });
     },
 
     // from the room's alarm: what ran out of time, and anyone no longer connected
-    async rpsSweep(now) {
+    rpsSweep(now) {
+      return this.rpsStep(() => this.rpsSweepNow(now));
+    },
+    async rpsSweepNow(now) {
       const before = await this.rpsLoad();
       const r = expire(before, now);
       let s = r.state;

@@ -1,8 +1,8 @@
-/* Rock, paper, scissors (src/rps.js): a small panel low in the middle, same glass and type as the HUD.
-   Only the two players see it. */
-#rps { left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 6; display: flex; flex-direction: column; gap: 8px;
+/* Rock, paper, scissors (src/rps.js): a small panel at the top, in the stack of invite cards (#invites),
+   same glass and type as the HUD. Only the two players see it. */
+#invites #rps { position: static; display: flex; flex-direction: column; gap: 8px;
        width: min(300px, calc(100vw - 32px)); box-sizing: border-box; padding: 12px 14px; font-size: 11px; color: #F2F2F5; }
-#rps[hidden] { display: none; }
+#invites #rps[hidden] { display: none; }
 #rps header { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #C4C6D4; }
 #rps header b { font-weight: 400; color: var(--name, #ffc95a); }
 #rps p { margin: 0; text-align: center; }
@@ -26,7 +26,8 @@
 #rps button.word:hover { background: rgba(255,255,255,.1); }
 #invites .rps-invite .glyph { font-size: 14px; }
 #invites .rps-invite button.ico { font-size: 13px; }
+#rps button.word:disabled { opacity: .5; cursor: default; }
 @media (pointer: coarse) {
-  #rps { bottom: 12px; }
   #rps .hand { width: 80px; padding: 10px 0 8px; }
 }
+.social-card button.ico:disabled { opacity: .45; cursor: default; } /* the challenge, while they are too far */

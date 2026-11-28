@@ -114,3 +114,26 @@ test("the round's time runs out on the room's clock", async (t) => {
   assert.equal(end.reason, "timeout");
   assert.equal(end.winner, "a");
 });
+
+test("several players leaving in the same moment: no update is lost", async () => {
+  const r = new FakeRoom([{ id: "a" }, { id: "b", x: 3 }, { id: "x", x: 20 }, { id: "y", x: 22 }]);
+  await r.say("a", { action: "invite", id: "b" });
+  await r.say("b", { action: "accept", id: "a" });
+  await r.say("x", { action: "invite", id: "y" });
+  await r.say("y", { action: "accept", id: "x" });
+  r.got("b"), r.got("y");
+  r.ws("a").p.left = r.ws("x").p.left = true;
+  // like leave() for several sockets in one alarm: started together, not awaited one by one
+  await Promise.all([r.rpsLeave("a"), r.rpsLeave("x")]);
+  assert.equal((await r.rpsLoad()).matches.length, 0);
+  assert.equal(r.got("b").length, 1);
+  assert.equal(r.got("y").length, 1);
+});
+
+test("a failing step doesn't stop the ones after it", async () => {
+  const r = room();
+  const boom = r.rpsStep(async () => { throw new Error("boom"); });
+  await assert.rejects(boom);
+  await r.say("a", { action: "invite", id: "b" });
+  assert.deepEqual(r.got("b").map((m) => m.kind), ["invite"]);
+});

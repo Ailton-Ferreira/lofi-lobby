@@ -9,11 +9,12 @@ export const RPS_NEAR = 10; // world units: how close you must be to challenge o
 export const RPS_FAR = 16; // a match ends if the two walk further apart than this
 export const INVITE_MS = 30_000; // an invite waits this long for an answer
 export const ROUND_MS = 15_000; // each round's time to pick
-export const OFFER_MS = 15_000; // after a one-round match: time for the loser to ask for a best of 3, and for the winner to answer
+export const OFFER_MS = 15_000; // after a one-round match: time for the loser to ask for a best of 3, and then for the winner to answer
 export const INVITE_COOLDOWN_MS = 3_000; // between two invites from the same player
+export const DECLINE_COOLDOWN_MS = 60_000; // after a no, the same player can't challenge them again for this long
 export const MAX_INCOMING = 5; // invites waiting for one player
 
-export const emptyState = () => ({ invites: [], matches: [], lastInvite: {} });
+export const emptyState = () => ({ invites: [], matches: [], lastInvite: {}, declined: {} });
 
 // "rock" beats "scissors", "scissors" beats "paper", "paper" beats "rock"
 const BEATS = { rock: "scissors", scissors: "paper", paper: "rock" };
@@ -29,7 +30,12 @@ export const matchOf = (state, id) => state.matches.find((x) => x.a === id || x.
 const fail = (state, error) => ({ ok: false, state, out: [], error });
 const done = (state, out = []) => ({ ok: true, state, out });
 // a copy of the state, so a refused step leaves the original as it was
-const copy = (s) => structuredClone(s || emptyState());
+const copy = (s) => Object.assign(emptyState(), structuredClone(s || {}));
+// who said no to whom: "from>to"
+const pair = (from, to) => `${from}>${to}`;
+// the same answer whether they are playing, just said no to someone else, or anything else: nobody
+// learns from it who is in a match
+const UNAVAILABLE = "they can't play right now";
 // what both players are told about the match (the picks only once both are in)
 const view = (m) => ({ a: m.a, b: m.b, best: m.best, round: m.round, wins: { ...m.wins }, until: m.until });
 
@@ -38,15 +44,16 @@ export function invite(state, from, to, now, who = {}) {
   const s = copy(state);
   if (from === to) return fail(state, "you can't challenge yourself");
   if (matchOf(s, from)) return fail(state, "finish your match first");
-  if (matchOf(s, to)) return fail(state, "they are in a match");
+  if (matchOf(s, to)) return fail(state, UNAVAILABLE);
   if (now - (s.lastInvite[from] ?? -Infinity) < INVITE_COOLDOWN_MS) return fail(state, "wait a moment before challenging again");
+  if ((s.declined[pair(from, to)] ?? 0) > now) return fail(state, "they said no: give them a minute");
   // one outgoing invite at a time: a new one replaces the old (whose card goes away)
   const out = [];
   for (const i of s.invites.filter((i) => i.from === from)) out.push([i.to, { t: "rps", kind: "gone", from }]);
   s.invites = s.invites.filter((i) => i.from !== from);
   // they already challenged you: accepting is what you meant
   if (s.invites.some((i) => i.from === to && i.to === from && i.until > now)) return accept(s, from, to, now, out);
-  if (s.invites.filter((i) => i.to === to && i.until > now).length >= MAX_INCOMING) return fail(state, "they have too many challenges waiting");
+  if (s.invites.filter((i) => i.to === to && i.until > now).length >= MAX_INCOMING) return fail(state, UNAVAILABLE);
   s.invites.push({ from, to, until: now + INVITE_MS });
   s.lastInvite[from] = now;
   out.push([to, { t: "rps", kind: "invite", from, name: String(who.name || ""), color: String(who.color || ""), until: now + INVITE_MS }]);
@@ -60,11 +67,12 @@ export function accept(state, to, from, now, out = []) {
   const inv = s.invites.find((i) => i.from === from && i.to === to);
   if (!inv || inv.until <= now) return fail(state, "that challenge is gone");
   if (matchOf(s, from) || matchOf(s, to)) return fail(state, "one of you is in a match");
-  // neither player is invited or inviting any more; the others waiting on them are told
+  // neither player is invited or inviting any more: every card goes, and whoever was waiting on
+  // one of them is told they can't play now
   for (const i of s.invites) {
     if (i === inv) continue;
     if (i.from === to || i.from === from) out.push([i.to, { t: "rps", kind: "gone", from: i.from }]);
-    if (i.to === to || i.to === from) out.push([i.from, { t: "rps", kind: "end", vs: i.to, reason: "busy" }]);
+    if (i.to === to || i.to === from) out.push([i.from, { t: "rps", kind: "end", vs: i.to, reason: "busy" }], [i.to, { t: "rps", kind: "gone", from: i.from }]);
   }
   s.invites = s.invites.filter((i) => ![i.from, i.to].some((id) => id === to || id === from));
   const m = { a: from, b: to, best: 1, round: 1, wins: { [from]: 0, [to]: 0 }, picks: {}, until: now + ROUND_MS, over: false };
@@ -73,13 +81,26 @@ export function accept(state, to, from, now, out = []) {
   return done(s, out);
 }
 
-/** `to` says no to `from`'s invite (or `from` takes it back: cancelInvite). */
-export function decline(state, to, from) {
+/** `to` says no to `from`'s invite; `from` can't challenge them again for a minute. */
+export function decline(state, to, from, now) {
   const s = copy(state);
   const before = s.invites.length;
   s.invites = s.invites.filter((i) => !(i.from === from && i.to === to));
   if (s.invites.length === before) return fail(state, "that challenge is gone");
+  s.declined[pair(from, to)] = now + DECLINE_COOLDOWN_MS;
   return done(s, [[from, { t: "rps", kind: "end", vs: to, reason: "declined" }], [to, { t: "rps", kind: "gone", from }]]);
+}
+
+/**
+ * The ✕ on your panel: in a match, you leave it (quit); otherwise only the challenge you sent is
+ * taken back. Invites waiting for you stay, and so does the wait before you can challenge again.
+ */
+export function cancel(state, id) {
+  if (matchOf(state, id)) return quit(state, id, "left");
+  const s = copy(state);
+  const out = s.invites.filter((i) => i.from === id).map((i) => [i.to, { t: "rps", kind: "gone", from: id }]);
+  s.invites = s.invites.filter((i) => i.from !== id);
+  return done(s, out);
 }
 
 /** A player picks rock, paper or scissors for this round. */
@@ -131,6 +152,7 @@ export function offerBestOf3(state, id, now) {
   if (!m || !m.over || m.best !== 1 || m.winner === id || m.until <= now) return fail(state, "too late for a best of 3");
   if (m.offered) return fail(state, "already asked");
   m.offered = true;
+  m.until = now + OFFER_MS; // the winner gets the whole time to answer
   return done(s, [[m.winner, { t: "rps", kind: "offer", from: id, until: m.until }], [id, { t: "rps", kind: "offered", until: m.until }]]);
 }
 
@@ -183,6 +205,7 @@ export function expire(state, now) {
   }
   s.invites = s.invites.filter((i) => i.until > now);
   for (const [id, at] of Object.entries(s.lastInvite)) if (now - at >= INVITE_COOLDOWN_MS) delete s.lastInvite[id];
+  for (const [key, until] of Object.entries(s.declined)) if (until <= now) delete s.declined[key];
   for (const m of [...s.matches]) {
     if (m.until > now) continue;
     s.matches = s.matches.filter((x) => x !== m);

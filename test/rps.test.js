@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  PICKS, outcome, emptyState, invite, accept, decline, throwPick, offerBestOf3, acceptBestOf3, quit, expire, matchOf, playersIn,
-  INVITE_MS, ROUND_MS, OFFER_MS, INVITE_COOLDOWN_MS, MAX_INCOMING,
+  PICKS, outcome, emptyState, invite, accept, decline, cancel, throwPick, offerBestOf3, acceptBestOf3, quit, expire, matchOf, playersIn,
+  INVITE_MS, ROUND_MS, OFFER_MS, INVITE_COOLDOWN_MS, DECLINE_COOLDOWN_MS, MAX_INCOMING,
 } from "../src/rps-rules.js";
 
 const T = 1_000_000;
@@ -88,11 +88,55 @@ test("accepting clears every other invite of both players and tells the others",
 
 test("decline tells the challenger", () => {
   const s = invite(emptyState(), "a", "b", T).state;
-  const r = decline(s, "b", "a");
+  const r = decline(s, "b", "a", T + 1);
   assert.equal(r.ok, true);
   assert.equal(to(r, "a")[0].reason, "declined");
   assert.equal(r.state.invites.length, 0);
-  assert.equal(decline(r.state, "b", "a").ok, false);
+  assert.equal(decline(r.state, "b", "a", T + 2).ok, false);
+});
+
+test("after a no, the same player can't challenge them again for a while (others can)", () => {
+  const s = decline(invite(emptyState(), "a", "b", T).state, "b", "a", T + 1).state;
+  assert.equal(invite(s, "a", "b", T + INVITE_COOLDOWN_MS + 1).ok, false);
+  assert.equal(invite(s, "c", "b", T + 2).ok, true);
+  assert.equal(invite(s, "b", "a", T + 2).ok, true, "the one who said no can still challenge");
+  const later = expire(s, T + 1 + DECLINE_COOLDOWN_MS).state;
+  assert.equal(invite(later, "a", "b", T + 1 + DECLINE_COOLDOWN_MS).ok, true);
+  assert.deepEqual(later.declined, {});
+});
+
+test("cancel takes back only your own challenge, and keeps the wait before the next one", () => {
+  let s = invite(emptyState(), "a", "b", T).state;
+  s = invite(s, "c", "a", T).state; // a is challenged too
+  const r = cancel(s, "a");
+  assert.deepEqual(kinds(r, "b"), ["gone"]);
+  assert.deepEqual(kinds(r, "c"), [], "c's challenge to a stays");
+  assert.equal(r.state.invites.length, 1);
+  assert.equal(accept(r.state, "a", "c", T + 5).ok, true);
+  assert.equal(invite(r.state, "a", "d", T + 5).ok, false, "still the 3 s wait");
+});
+
+test("cancel in a match leaves it", () => {
+  const r = cancel(started().state, "b");
+  assert.equal(to(r, "a")[0].reason, "left");
+  assert.equal(matchOf(r.state, "a"), null);
+});
+
+test("challenging someone in a match gets the same answer as any other refusal", () => {
+  const m = started().state;
+  const busy = invite(m, "c", "a", T + 10);
+  let full = emptyState();
+  for (let i = 0; i < MAX_INCOMING; i++) full = invite(full, "p" + i, "z", T).state;
+  assert.equal(busy.error, invite(full, "q", "z", T).error);
+});
+
+test("accepting takes every other card off both players' screens", () => {
+  let s = invite(emptyState(), "a", "b", T).state;
+  s = invite(s, "c", "b", T).state; // a card on b's screen
+  s = invite(s, "d", "a", T).state; // a card on a's screen
+  const r = accept(s, "b", "a", T + 1);
+  assert.ok(to(r, "b").some((m) => m.kind === "gone" && m.from === "c"));
+  assert.ok(to(r, "a").some((m) => m.kind === "gone" && m.from === "d"));
 });
 
 test("a pick is secret until both picked", () => {
@@ -125,6 +169,7 @@ test("a win ends a one-round match; only the loser may ask for a best of 3", () 
   const o = offerBestOf3(r.state, "b", T + 20);
   assert.equal(o.ok, true);
   assert.deepEqual(kinds(o, "a"), ["offer"]);
+  assert.equal(to(o, "a")[0].until, T + 20 + OFFER_MS, "the winner gets the whole time to answer");
   assert.equal(offerBestOf3(o.state, "b", T + 21).ok, false, "only once");
 });
 
@@ -162,7 +207,8 @@ test("a best of 3 can't be asked or accepted after its time", () => {
   let s = round(started().state, "rock", "scissors", T + 10).state;
   assert.equal(offerBestOf3(s, "b", T + 11 + OFFER_MS).ok, false);
   s = offerBestOf3(s, "b", T + 20).state;
-  assert.equal(acceptBestOf3(s, "a", T + 11 + OFFER_MS).ok, false);
+  assert.equal(acceptBestOf3(s, "a", T + 20 + OFFER_MS).ok, false);
+  assert.equal(acceptBestOf3(s, "a", T + 19 + OFFER_MS).ok, true);
 });
 
 test("time out: whoever picked wins; if nobody picked, it just ends", () => {

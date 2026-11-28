@@ -23,7 +23,8 @@ to reveal its own pick only after seeing the other one.
 
 - **Challenge from the profile.** Click a player's name (over the trainer or in the chat) and the
   profile has a challenge button, for guests too. The room accepts it only for a player in the same
-  scene within `RPS_NEAR` (10 units). They get a card to accept or decline; it lasts 30 s.
+  scene within `RPS_NEAR` (10 units). They get a card to accept or decline; it lasts 30 s. After a
+  no, the same player can't challenge them again for a minute.
 - **One round, then maybe a best of 3.** Both pick (buttons, or 1, 2, 3) within 15 s. The room
   tells the other player that you picked, not what, and sends the result to both when both are in.
   A tie plays the round again. After a one-round match, **only the loser** may ask for a best of 3;
@@ -36,8 +37,9 @@ to reveal its own pick only after seeing the other one.
 - **Where it runs.** The rules are one pure module, `src/rps-rules.js` (no three.js, no Workers),
   used by the room and tested by `npm test`. The room's side is `worker/rps.js`, installed on the
   Room like `worker/social.js`. Invites and matches live in the object's storage under `rps`, not
-  in memory or on the sockets: they survive the object hibernating between messages, and a step
-  reads and writes them without other events in between (storage operations hold the input gate).
+  in memory or on the sockets: they survive the object hibernating between messages. Storage
+  operations keep other events out, but one event can start several steps (`leave()` for many
+  sockets in one alarm or kick), so every step waits for the previous one (`rpsStep`).
 - **Time is the room's.** Every `until` is on the room's clock. A countdown that reaches 0 on
   screen only asks the room to look (`tick`); the room decides with its own clock, and its alarm
   sweeps whatever is left over (expired, or players no longer connected).
@@ -58,6 +60,7 @@ to reveal its own pick only after seeing the other one.
   `worker/rps.js`. It uses the "other" rate limit.
 - The room's storage holds at most one invite out per player, five waiting per player and one match
   per pair, all with a deadline, cleaned on every step and by the alarm.
-- Nothing about a match is in `public(p)`: other players can't tell two people are playing.
+- Nothing about a match is in `public(p)`, and a challenge to someone who is playing gets the same
+  "they can't play right now" as any other refusal: other players aren't told who is in a match.
 - Adding another two-player game would reuse the same pieces: a pure rules module, a few room
   methods and a panel.
