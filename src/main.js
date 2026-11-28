@@ -4020,13 +4020,26 @@ function updateNameTags() {
     if (!mesh.parent) { el.remove(); nameTags.delete(mesh); continue; }
     const baseY = mesh === sprite ? pos.y : mesh.position.y + (mesh.userData.lift || 0);
     _v.set(mesh.position.x, baseY + mesh.scale.y * 0.92 + headCatLift(mesh), mesh.position.z).project(camera);
-    el.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
-    el.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
-    el.style.display = _v.z < 1 ? "" : "none";
+    const display = _v.z < 1 ? "" : "none";
+    if (el.style.display !== display) el.style.display = display;
+    placeLabel(el, _v);
   }
 }
 
 const _v = new THREE.Vector3();
+// Puts a name tag or speech bubble over a point projected onto the screen. It moves with a transform,
+// which the browser only composites: moving it with left/top laid out and repainted the page every
+// frame, for every name on screen. Whole pixels keep the pixel font sharp, and an unmoved label is
+// left alone.
+const labelAt = new WeakMap();
+function placeLabel(el, ndc) {
+  const x = Math.round((ndc.x * 0.5 + 0.5) * innerWidth);
+  const y = Math.round((-ndc.y * 0.5 + 0.5) * innerHeight);
+  const at = labelAt.get(el);
+  if (at && at.x === x && at.y === y) return;
+  labelAt.set(el, { x, y });
+  el.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -100%)`;
+}
 // "press E to sit" over the nearest free seat, while you're close enough to take it
 const sitPrompt = document.querySelector("#sit-prompt");
 sitPrompt.addEventListener("click", (e) => {
@@ -4079,8 +4092,7 @@ function updateBubbles() {
       owner.position.z,
     ).project(camera);
     _v.y += 20 / (innerHeight / 2); // move above the name tag
-    b.el.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
-    b.el.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+    placeLabel(b.el, _v);
   }
 }
 

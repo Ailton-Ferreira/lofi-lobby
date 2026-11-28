@@ -71,7 +71,8 @@
      transparency where the arrow meets the bubble; the outline comes from the shape's drop-shadow */
   /* width: max-content keeps the bubble the same size anywhere: a fixed box without a width is squeezed
      into the space between its left and the screen edge, so it got narrower on small screens and near the edge */
-  .bubble { position: fixed; transform: translate(-50%, -100%); pointer-events: none; z-index: 2; width: max-content; max-width: 220px;
+  /* tags and bubbles sit at the top-left corner and are moved by a transform (placeLabel in main.js) */
+  .bubble { position: fixed; left: 0; top: 0; transform: translate(-50%, -100%); will-change: transform; pointer-events: none; z-index: 2; width: max-content; max-width: 220px;
            transition: opacity .3s; filter: drop-shadow(0 0 0.6px rgba(255,255,255,.55)); }
   .bubble span { display: block; padding: 6px 10px 13px; font-size: 12px; line-height: 16px;
                 color: #F2F2F5; text-align: center; overflow-wrap: anywhere; background: rgba(0,0,0,.74);
@@ -87,7 +88,7 @@
   #mod-menu button { font: inherit; font-size: 11px; color: #F2F2F5; background: rgba(0,0,0,.4); cursor: pointer;
                      border: 1px solid rgba(255,255,255,.16); border-radius: 6px; padding: 4px 10px; text-align: left; }
   #mod-menu button:hover { border-color: #ff6b6b; color: #ff6b6b; }
-  .tag { position: fixed; transform: translate(-50%, -100%); pointer-events: none; z-index: 1; white-space: nowrap;
+  .tag { position: fixed; left: 0; top: 0; transform: translate(-50%, -100%); will-change: transform; pointer-events: none; z-index: 1; white-space: nowrap;
          font-size: 10px; line-height: 14px; color: #F2F2F5;
          /* no background: dark outline so it reads over light grass and lamp light */
          text-shadow: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000; }
