@@ -1,8 +1,8 @@
 #fish-prompt { position: fixed; z-index: 2; transform: translate(-50%, -100%); font: inherit; font-size: 11px; color: #F2F2F5;
   background: rgba(10,11,16,.84); border: 1px solid rgba(255,201,90,.6); border-radius: 6px; padding: 6px 10px; cursor: pointer;
-  opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; animation: fish-bob 1.6s ease-in-out infinite; }
-@keyframes fish-bob { 50% { margin-top: -4px; } }
-#fish-prompt.on { opacity: 1; pointer-events: auto; }
+  opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; animation: fish-bob 1.6s ease-in-out infinite paused; }
+@keyframes fish-bob { 50% { translate: 0 -4px; } }
+#fish-prompt.on { opacity: 1; pointer-events: auto; animation-play-state: running; }
 #fish-prompt.bite { border-color: #ff8a6b; }
 #fish-prompt kbd { font: inherit; color: #1b1406; background: #ffc95a; border-radius: 3px; padding: 0 5px; margin-right: 4px; }
 
