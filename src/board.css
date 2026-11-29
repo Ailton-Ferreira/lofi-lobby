@@ -175,6 +175,31 @@
 #wall .replies-modal .r-form .pin-it:hover { background: #4a3828; }
 #wall .replies-modal .r-form.busy { opacity: .6; pointer-events: none; }
 
+/* pop-in toast when someone replies to one of your pinned notes */
+#wall-toasts { position: fixed; left: 50%; top: 20px; transform: translateX(-50%); z-index: 22;
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: min(380px, calc(100vw - 24px)); pointer-events: none; }
+.wall-toast { pointer-events: auto; display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; cursor: pointer;
+  border-color: rgba(255,201,90,.62); box-shadow: 0 10px 28px rgba(0,0,0,.55);
+  animation: wall-toast-in .22s cubic-bezier(.2,.85,.35,1); transition: opacity .16s ease, transform .16s ease, border-color .15s; }
+.wall-toast:hover { border-color: #ffc95a; }
+.wall-toast.out { opacity: 0; transform: translateY(-8px) scale(.98); pointer-events: none; }
+@keyframes wall-toast-in { from { opacity: 0; transform: translateY(-12px) scale(.96); } }
+.wall-toast .wt-top { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
+.wall-toast .wt-badge { flex-shrink: 0; color: #1b1406; background: #ffc95a; border-radius: 3px; padding: 1px 5px; font-size: 9px; letter-spacing: .02em; }
+.wall-toast .wt-who { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+.wall-toast .wt-who.male { color: #8ec8ff; }
+.wall-toast .wt-who.female { color: #ff9ec4; }
+.wall-toast .wt-note { flex: 1; min-width: 0; color: #9a9db0; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wall-toast .wt-close { margin-left: auto; flex-shrink: 0; font: inherit; font-size: 11px; line-height: 1; color: #9a9db0; background: none; border: 0;
+  border-radius: 4px; padding: 2px 5px; cursor: pointer; }
+.wall-toast .wt-close:hover { color: #ffc95a; background: rgba(255,255,255,.08); }
+.wall-toast .wt-text { margin: 0; font-size: 11px; line-height: 15px; color: #F2F2F5; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wall-toast .wt-cta { color: #ffc95a; font-size: 9px; opacity: .88; }
+@media (prefers-reduced-motion: reduce) {
+  .wall-toast { animation: none; transition: opacity .1s; }
+}
+
 @media (pointer: coarse), (max-width: 640px) {
   #wall { padding: 8px; padding-top: calc(8px + env(safe-area-inset-top)); }
   #wall .board { height: 100%; padding: 0 8px 8px; }

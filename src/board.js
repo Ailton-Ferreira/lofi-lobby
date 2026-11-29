@@ -139,6 +139,32 @@ export function setupWall({ getName, getGender, isAdmin }) {
   let replyRound = 0;
   const shownReplies = new Set();
   const bufferedReplies = new Map(); // id -> reply received over WS while GET /replies is in flight
+  const myReplyIds = new Set();
+  const pendingSelfReplies = []; // tracks in-flight POST /replies so WS broadcast never pops in for your own reply
+  const myNoteIds = new Set();
+  try {
+    const rawMine = JSON.parse(localStorage.getItem("wall-mine-ids") || "[]");
+    if (Array.isArray(rawMine)) {
+      for (const id of rawMine.slice(-200)) {
+        if (typeof id === "string" && id.startsWith("note:")) myNoteIds.add(id);
+      }
+    }
+  } catch {}
+  function saveMineIds() {
+    try { localStorage.setItem("wall-mine-ids", JSON.stringify([...myNoteIds].slice(-200))); } catch {}
+  }
+  function syncMine(n, { strict = false } = {}) {
+    if (!n?.id) return;
+    if (n.mine === true) {
+      if (myNoteIds.has(n.id)) return;
+      myNoteIds.add(n.id);
+      if (myNoteIds.size > 200) myNoteIds.delete(myNoteIds.values().next().value);
+      saveMineIds();
+    } else if (strict && n.mine === false && myNoteIds.delete(n.id)) {
+      saveMineIds();
+    }
+  }
+  const isMyNote = (id) => !!(notes.get(id)?.mine || previewNotes.get(id)?.mine || myNoteIds.has(id));
 
   const root = $("div");
   root.id = "wall";
@@ -213,7 +239,81 @@ export function setupWall({ getName, getGender, isAdmin }) {
         </div>
       </div>
     </div>`;
-  document.body.append(root);
+  const toastsEl = $("div");
+  toastsEl.id = "wall-toasts";
+  toastsEl.setAttribute("aria-live", "polite");
+  document.body.append(root, toastsEl);
+
+  const toastEls = new Map(); // replyId -> { el, noteId, timer, remaining, started }
+  function dismissToast(replyId) {
+    const entry = toastEls.get(replyId);
+    if (!entry) return;
+    toastEls.delete(replyId);
+    clearTimeout(entry.timer);
+    entry.el.classList.add("out");
+    setTimeout(() => entry.el.remove(), 170);
+  }
+  function dismissNoteToasts(noteId) {
+    for (const [replyId, entry] of [...toastEls.entries()]) {
+      if (entry.noteId === noteId) dismissToast(replyId);
+    }
+  }
+  function pushReplyToast(noteId, reply) {
+    if (!reply?.id || toastEls.has(reply.id)) return;
+    while (toastEls.size >= 3) {
+      const oldest = toastEls.keys().next().value;
+      if (!oldest) break;
+      dismissToast(oldest);
+    }
+    const n = notes.get(noteId) || previewNotes.get(noteId);
+    const toast = $("div", "wall-toast glass");
+    const top = $("div", "wt-top");
+    const badge = $("span", "wt-badge", "new reply");
+    const who = $("span", "wt-who " + (reply.gender === "female" ? "female" : "male"), reply.name || "someone");
+    top.append(badge, who);
+    if (n?.text) {
+      const snippet = n.text.replace(/\s+/g, " ").trim();
+      const short = snippet.length > 26 ? snippet.slice(0, 26) + "…" : snippet;
+      if (short) top.append($("span", "wt-note", `on "${short}"`));
+    }
+    const closeBtn = $("button", "wt-close", "✕");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("aria-label", "dismiss notification");
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeBtn.blur();
+      dismissToast(reply.id);
+    });
+    top.append(closeBtn);
+    const text = $("p", "wt-text", reply.text || ""); // textContent: safe
+    const cta = $("small", "wt-cta", "click to view replies");
+    toast.append(top, text, cta);
+    const entry = { el: toast, noteId, timer: 0, remaining: 7000, started: 0 };
+    const schedule = (ms) => {
+      entry.started = Date.now();
+      entry.remaining = ms;
+      clearTimeout(entry.timer);
+      entry.timer = setTimeout(() => dismissToast(reply.id), ms);
+    };
+    toast.addEventListener("mouseenter", () => {
+      clearTimeout(entry.timer);
+      entry.remaining = Math.max(1200, entry.remaining - (Date.now() - entry.started));
+    });
+    toast.addEventListener("mouseleave", () => {
+      if (toastEls.has(reply.id)) schedule(entry.remaining);
+    });
+    toast.addEventListener("click", () => {
+      dismissToast(reply.id);
+      zoom.hidden = true;
+      confirm.hidden = true;
+      if (!compose.hidden) closeCompose();
+      if (!open) show();
+      openReplies(noteId);
+    });
+    toastEls.set(reply.id, entry);
+    toastsEl.append(toast);
+    schedule(7000);
+  }
 
   const elCork = root.querySelector(".cork");
   const elNotes = root.querySelector(".notes");
@@ -461,26 +561,42 @@ export function setupWall({ getName, getGender, isAdmin }) {
     }
   }
 
+  function paintReplyHeader(noteId, n) {
+    const h = hash(noteId);
+    repliesBox.style.setProperty("--pin", PINS[h % 4]);
+    const headWho = repliesBox.querySelector(".r-head .who");
+    const headTime = repliesBox.querySelector(".r-head time");
+    if (!n) {
+      repliesBox.dataset.color = "cream";
+      headWho.className = "who";
+      headWho.textContent = "";
+      headTime.textContent = "";
+      headTime.title = "";
+      repliesBox.querySelector(".r-orig").textContent = "loading note…";
+      repliesBox.querySelector(".r-orig-foot").replaceChildren();
+      repliesCountEl.textContent = "";
+      return;
+    }
+    repliesBox.dataset.color = n.color || "cream";
+    headWho.className = "who " + (n.gender === "female" ? "female" : "male");
+    headWho.textContent = n.name;
+    headTime.textContent = ago(n.at) + (n.edited ? " · edited" : "");
+    headTime.title = n.edited ? "edited " + ago(n.edited) : new Date(n.at).toLocaleString();
+    repliesBox.querySelector(".r-orig").textContent = n.text;
+    const foot = repliesBox.querySelector(".r-orig-foot");
+    if (!foot.querySelector(`.like[data-id="${noteId}"]`)) foot.replaceChildren(likeButton(noteId));
+    else paintLike(noteId);
+    repliesCountEl.textContent = (n.replies | 0) > 0 ? `(${n.replies | 0})` : "";
+  }
+
   async function openReplies(noteId) {
     const n = notes.get(noteId) || previewNotes.get(noteId);
-    if (!n) return;
     activeReplyNoteId = noteId;
     const roundNow = ++replyRound;
     shownReplies.clear();
     bufferedReplies.clear();
 
-    const h = hash(n.id);
-    repliesBox.dataset.color = n.color || "cream";
-    repliesBox.style.setProperty("--pin", PINS[h % 4]);
-    const headWho = repliesBox.querySelector(".r-head .who");
-    headWho.className = "who " + (n.gender === "female" ? "female" : "male");
-    headWho.textContent = n.name;
-    const headTime = repliesBox.querySelector(".r-head time");
-    headTime.textContent = ago(n.at) + (n.edited ? " · edited" : "");
-    headTime.title = n.edited ? "edited " + ago(n.edited) : new Date(n.at).toLocaleString();
-    repliesBox.querySelector(".r-orig").textContent = n.text;
-    repliesBox.querySelector(".r-orig-foot").replaceChildren(likeButton(n.id));
-    repliesCountEl.textContent = (n.replies | 0) > 0 ? `(${n.replies | 0})` : "";
+    paintReplyHeader(noteId, n);
 
     repliesList.replaceChildren($("p", "r-empty", "loading replies…"));
     replyForm.classList.remove("busy");
@@ -510,17 +626,19 @@ export function setupWall({ getName, getGender, isAdmin }) {
       }
       bufferedReplies.clear();
       if (body.note) {
+        syncMine(body.note, { strict: true });
         const count = Math.max(body.note.replies | 0, shownReplies.size);
-        for (const map of [notes, previewNotes]) {
-          const cur = map.get(noteId);
-          if (cur) cur.replies = count;
-        }
+        const updated = { ...body.note, replies: count };
+        if (notes.has(noteId)) notes.set(noteId, { ...notes.get(noteId), ...updated });
+        previewNotes.set(noteId, { ...(previewNotes.get(noteId) || {}), ...updated });
+        paintReplyHeader(noteId, notes.get(noteId) || previewNotes.get(noteId));
         paintReply(noteId);
       }
       setRepliesEmpty("no replies yet. start the conversation!");
       repliesList.scrollTop = repliesList.scrollHeight;
     } catch (x) {
       if (roundNow !== replyRound || activeReplyNoteId !== noteId || repliesOver.hidden) return;
+      if (!notes.get(noteId) && !previewNotes.get(noteId)) repliesBox.querySelector(".r-orig").textContent = "";
       repliesList.replaceChildren($("p", "r-empty", x.message || "could not load replies"));
     }
   }
@@ -564,6 +682,14 @@ export function setupWall({ getName, getGender, isAdmin }) {
     if (!text) return replyArea.focus({ preventScroll: true });
     replyErr.textContent = "";
     replyForm.classList.add("busy");
+    const selfPending = {
+      noteId,
+      name: String(getName() || "").replace(/\s+/g, " ").trim().slice(0, 16) || "nobody",
+      text,
+      at: Date.now(),
+      done: false,
+    };
+    pendingSelfReplies.push(selfPending);
     try {
       const r = await fetch(`/api/notes/${noteId}/replies`, {
         method: "POST",
@@ -572,6 +698,11 @@ export function setupWall({ getName, getGender, isAdmin }) {
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(body.error || "could not send reply");
+      if (body.reply?.id) {
+        myReplyIds.add(body.reply.id);
+        if (myReplyIds.size > 200) myReplyIds.delete(myReplyIds.values().next().value);
+      }
+      selfPending.done = true;
       for (const map of [notes, previewNotes]) {
         const cur = map.get(noteId);
         if (cur) cur.replies = body.replies;
@@ -592,8 +723,14 @@ export function setupWall({ getName, getGender, isAdmin }) {
         repliesList.scrollTop = repliesList.scrollHeight;
       }
     } catch (x) {
+      selfPending.done = true;
       if (roundAtSend === replyRound && activeReplyNoteId === noteId && !repliesOver.hidden) {
         replyErr.textContent = x.message;
+      }
+    } finally {
+      const now = Date.now();
+      for (let i = pendingSelfReplies.length - 1; i >= 0; i--) {
+        if (pendingSelfReplies[i].done || now - pendingSelfReplies[i].at > 15000) pendingSelfReplies.splice(i, 1);
       }
     }
     if (roundAtSend === replyRound && activeReplyNoteId === noteId && !repliesOver.hidden) {
@@ -610,7 +747,13 @@ export function setupWall({ getName, getGender, isAdmin }) {
       if (n && count != null) n.replies = count;
     }
     paintReply(noteId);
-    if (activeReplyNoteId === noteId && !repliesOver.hidden && reply && !shownReplies.has(reply.id)) {
+    const viewingThread = activeReplyNoteId === noteId && !repliesOver.hidden;
+    const ownReply = !!(reply?.mine || (reply?.id && myReplyIds.has(reply.id)) ||
+      pendingSelfReplies.some((p) => !p.done && p.noteId === noteId && Date.now() - p.at < 15000 && (reply?.name === p.name || reply?.text === p.text)));
+    if (reply?.id && isMyNote(noteId) && !ownReply && !viewingThread) {
+      pushReplyToast(noteId, reply);
+    }
+    if (viewingThread && reply && !shownReplies.has(reply.id)) {
       // if GET /replies is still loading, buffer so replaceChildren() doesn't wipe it
       if (repliesList.querySelector(".r-empty")?.textContent === "loading replies…") {
         bufferedReplies.set(reply.id, reply);
@@ -625,6 +768,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
   }
 
   function onNoteReplyDeleted(noteId, replyId, count) {
+    dismissToast(replyId);
     for (const map of [notes, previewNotes]) {
       const n = map.get(noteId);
       if (n && count != null) n.replies = count;
@@ -736,6 +880,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
       total = body.total;
       loading = false;
       for (const n of body.notes) {
+        syncMine(n, { strict: true });
         if (!query) previewNotes.set(n.id, n);
         if (notes.has(n.id)) continue;
         notes.set(n.id, n);
@@ -869,6 +1014,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
   // live, from the room's WebSocket (and our own note, from the POST: whichever comes first)
   function onNote(n, count) {
     if (count) total = count;
+    syncMine(n);
     previewNotes.set(n.id, n);
     if (matchesAuthor(n, authorQuery)) {
       if (!notes.has(n.id)) {
@@ -884,6 +1030,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
     if (oldPrev) previewNotes.set(n.id, mergedPrev);
     const old = notes.get(n.id);
     const merged = old ? { ...n, mine: n.mine || (old.mine && !n.open), liked: old.liked, replies: n.replies ?? old.replies } : mergedPrev;
+    syncMine(merged);
     if (old) {
       if (!matchesAuthor(merged, authorQuery)) {
         notes.delete(n.id);
@@ -898,14 +1045,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
       if (open) place(merged, "prepend");
     }
     if (activeReplyNoteId === n.id && !repliesOver.hidden) {
-      repliesBox.dataset.color = merged.color || "cream";
-      repliesBox.querySelector(".r-orig").textContent = merged.text;
-      const headWho = repliesBox.querySelector(".r-head .who");
-      headWho.className = "who " + (merged.gender === "female" ? "female" : "male");
-      headWho.textContent = merged.name;
-      const headTime = repliesBox.querySelector(".r-head time");
-      headTime.textContent = ago(merged.at) + (merged.edited ? " · edited" : "");
-      if (merged.edited) headTime.title = "edited " + ago(merged.edited);
+      paintReplyHeader(n.id, merged);
     }
     status();
   }
@@ -914,6 +1054,8 @@ export function setupWall({ getName, getGender, isAdmin }) {
     else if (notes.has(id) || previewNotes.has(id)) total = Math.max(0, total - 1);
     notes.delete(id);
     previewNotes.delete(id);
+    if (myNoteIds.delete(id)) saveMineIds();
+    dismissNoteToasts(id);
     if (deleting?.id === id) confirm.hidden = true;
     if (editing === id && !compose.hidden) compose.hidden = true;
     if (!zoom.hidden && zoom.querySelector(".like")?.dataset.id === id) zoom.hidden = true;
