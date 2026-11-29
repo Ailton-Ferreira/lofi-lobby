@@ -286,7 +286,8 @@ export function setupSocial(game) {
   roomTab.dataset.tab = "room";
   roomTab.addEventListener("click", () => show("room"));
   tabs.append(roomTab);
-  chatHeader.replaceChildren(tabs);
+  const chatClose = chatHeader.querySelector("#chat-close");
+  chatHeader.replaceChildren(tabs, ...(chatClose ? [chatClose] : []));
   const dmMsgs = $("div", { id: "dm-msgs", hidden: true });
   game.elMsgs.after(dmMsgs);
   const roomPlaceholder = game.elInput.placeholder;
@@ -300,7 +301,7 @@ export function setupSocial(game) {
     game.paintName(who, color);
     return $("div", { className: "m" }, who, $("span", { textContent: text })); // textContent: no HTML from a message
   };
-  const chatVisible = () => !TOUCH || chatPanel.classList.contains("open");
+  const chatVisible = () => (!TOUCH ? !chatPanel.hidden : chatPanel.classList.contains("open"));
   // am I looking at this chat right now (so what arrives is read)
   const watching = (c) => document.visibilityState === "visible" && (c.win ? true : active === c.n && chatVisible());
   function drawChat(c) {
@@ -448,8 +449,24 @@ export function setupSocial(game) {
     const c = chatWith(n, seen);
     if (c.win) return c.win.querySelector("input").focus();
     show(n);
+    game.showChat?.();
     chatPanel.classList.add("open"); // phones: the chat is a sheet
     if (!TOUCH) game.elInput.focus();
+  }
+  function onChatShown() {
+    if (active === "room") {
+      game.elMsgs.scrollTop = game.elMsgs.scrollHeight;
+      return;
+    }
+    const c = chats.get(active);
+    if (c && watching(c) && c.unread) {
+      c.unread = 0;
+      if (known(active)) known(active).unread = 0;
+      game.send({ t: "dm-read", n: active });
+      drawTab(c);
+      drawAccount();
+    }
+    dmMsgs.scrollTop = dmMsgs.scrollHeight;
   }
   function closeChat(n) {
     const c = chats.get(n);
@@ -614,6 +631,7 @@ export function setupSocial(game) {
       return true;
     },
     sessionEnded,
+    onChatShown,
     /** @returns {number} my account number, or -1 */
     myAccount: () => (account ? account.n : -1),
     openProfile,

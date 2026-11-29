@@ -4064,9 +4064,16 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
     ws.send(JSON.stringify({ t: "chat", text }));
   else receiveChat("me", NAME, text, false, COLOR); // offline: show only to me
 });
+const elChat = document.querySelector("#chat");
+const chatVisBtn = document.querySelector("#chat-vis");
+const chatCloseBtn = document.querySelector("#chat-close");
+const chatToggleBtn = document.querySelector("#chat-toggle");
+let chatHidden = false;
+try { chatHidden = !MOBILE && localStorage.getItem("chat-hidden") === "1"; } catch {}
+if (chatHidden) elChat.hidden = true;
 // Enter opens the chat; Esc leaves it
 addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !typing()) {
+  if (e.key === "Enter" && !typing() && !chatHidden) {
     e.preventDefault();
     elInput.focus();
   } else if (e.key === "Escape" && typing()) elInput.blur();
@@ -4225,7 +4232,49 @@ const social = setupSocial({
   look: trainerLook,
   elMsgs,
   elInput,
+  showChat: () => setChatHidden(false),
 });
+function setChatHidden(hidden) {
+  if (MOBILE) return;
+  chatHidden = !!hidden;
+  elChat.hidden = chatHidden;
+  chatVisBtn?.classList.toggle("on", chatHidden);
+  chatVisBtn?.setAttribute("aria-label", chatHidden ? "show chat" : "hide chat");
+  chatVisBtn?.setAttribute("aria-pressed", String(chatHidden));
+  if (chatToggleBtn) {
+    chatToggleBtn.title = "show chat (H)";
+    chatToggleBtn.setAttribute("aria-label", "show chat");
+  }
+  try { localStorage.setItem("chat-hidden", chatHidden ? "1" : "0"); } catch {}
+  if (chatHidden) {
+    if (elChat.contains(document.activeElement)) document.activeElement.blur();
+    atList.hidden = true;
+    modMenu.hidden = true;
+  } else {
+    chatToggleBtn?.classList.remove("unread");
+    elMsgs.scrollTop = elMsgs.scrollHeight;
+    social.onChatShown?.();
+  }
+}
+setChatHidden(chatHidden);
+chatVisBtn?.addEventListener("click", (e) => {
+  e.currentTarget.blur();
+  setChatHidden(!chatHidden);
+});
+chatCloseBtn?.addEventListener("click", (e) => {
+  e.currentTarget.blur();
+  setChatHidden(true);
+});
+if (!MOBILE) {
+  chatToggleBtn?.addEventListener("click", (e) => {
+    e.currentTarget.blur();
+    setChatHidden(false);
+  });
+  addEventListener("keydown", (e) => {
+    if (typing() || e.repeat || gamePaused || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === "h") setChatHidden(!chatHidden);
+  });
+}
 // near the board: a prompt over it ("E" or tap to read)
 const wallPrompt = Object.assign(document.createElement("button"), { id: "wall-prompt", type: "button" });
 wallPrompt.innerHTML = MOBILE ? "tap to read the wall" : "<kbd>E</kbd> read the wall";
