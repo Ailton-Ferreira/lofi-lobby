@@ -62,9 +62,12 @@
 //
 // Message wall (HTTP, a note is too long for a WebSocket frame): notes kept forever in this room's storage,
 // one key per note ("note:<time>-<id>"), so there is no limit on how many.
-//   GET /api/notes?sort=top|new&after=<cursor>  NOTES_PAGE at a time; the answer's `next` is the cursor of the next page.
+//   GET /api/notes?sort=top|new&author=<q>&after=<cursor>  NOTES_PAGE at a time; the answer's `next` is the cursor of the next page.
 //                                  new: newest first. top: most liked first (newest first among equals), then the rest
 //   POST /api/notes/<id>/like { key, on }  like or unlike: one like per wall key, at most LIKES_PER_IP per IP on a note
+//   GET /api/notes/<id>/replies    replies to a note in chronological order (fetched when the modal opens)
+//   POST /api/notes/<id>/replies { name, gender, text, key }  reply to a note (same cleaning, filter, no links)
+//   DELETE /api/notes/<id>/replies/<replyId>  the reply writer (X-Wall-Key) or the admin
 //   POST /api/notes { name, gender, text, color, key }  one per NOTE_EVERY_MS per IP, banned IPs refused,
 //                                                  same cleaning and word filter as names and chat, no links
 //   PATCH /api/notes/<id> { text, color, key }  the writer edits their note
@@ -73,8 +76,9 @@
 //   POST /api/notes/<id>/claim  the admin takes a note nobody owns (written before wall keys existed)
 //   DELETE /api/notes/<id>  the writer (X-Wall-Key header) or the admin (password in the Authorization header)
 // A note belongs to whoever holds its "wall key" (random, kept in the writer's browser; the note stores its hash).
-// New, edited and deleted notes also go out on the WebSocket:
+// New, edited and deleted notes (and replies) also go out on the WebSocket:
 //   { t: "note", note } | { t: "note-edit", note } | { t: "note-del", id } | { t: "note-like", id, likes }
+//   { t: "note-reply", noteId, reply, replies } | { t: "note-reply-del", noteId, replyId, replies }
 // Likes: the note carries its count ("likes"); who liked it is "likes:<note id>" ({ wall key hash: IP tag }, never
 // the IP); "top:<count>:<note id>" is the index the top order is read from (only notes with a like are in it).
 //
@@ -121,13 +125,15 @@ const STRIKE_RESET_MS = 30 * 60_000;
 const REPEAT_LIMIT = 3; // the same text more than this many times in a row...
 const REPEAT_WINDOW_MS = 30_000; // ...inside this window counts as spam
 // message wall
-const NOTE_MAX = 2000; // characters: room to say something, not a book
-const NOTE_LINES = 40;
 const NOTE_BYTES = 12_000; // request body: NOTE_MAX characters of any alphabet, plus the JSON around them
 const NOTE_EVERY_MS = 60_000; // one note per minute per IP
 const NOTES_PAGE = 30;
 const NOTE_EDIT_EVERY_MS = 5_000;
 const NOTE_COLORS = ["cream", "yellow", "pink", "blue", "green", "lilac"];
+const REPLY_BYTES = 4_000;
+const REPLY_ID = /^r:\d{15}-[a-z0-9]{6}$/;
+const SEARCH_SCAN_BATCH = 100;
+const SEARCH_SCAN_ROUNDS = 50; // bounded scan per paged author-search request (up to 5,000 entries)
 // the capybara: fed, it sits for a while, and then walks a little before it can be fed again
 const CAPY_SIT_MS = 6000;
 const CAPY_REST_MS = 3000;
@@ -145,7 +151,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], sit: [20, 6], like: [30, 0.5], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
+const RATES = { pos: [30, 20], chat: [8, 1], sit: [20, 6], like: [30, 0.5], reply: [6, 0.2], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -177,7 +183,7 @@ function safeClose(ws, code = 1000, reason = "") {
 
 import { badName, cleanChat, hasLink, normalize } from "./moderation.js";
 import { HOME, ROOMS, roomOfPath } from "./rooms.js";
-import { renamedNotes, wallName } from "./notes.js";
+import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQuery, cleanLines, pageNewNotes, pageTopNotes, renamedNotes, shownEntry, wallName } from "./notes.js";
 import { installSocial } from "./social.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 
@@ -188,19 +194,9 @@ const cleanText = (s, max) =>
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, max);
-// like cleanText, but keeps line breaks (at most 2 in a row, NOTE_LINES in all)
-const cleanNote = (s) => {
-  let lines = 0;
-  return String(s ?? "")
-    .replace(/\r\n?/g, "\n")
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "")
-    .replace(/[^\S\n]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/\n/g, () => (++lines < NOTE_LINES ? "\n" : " "))
-    .trim()
-    .slice(0, NOTE_MAX);
-};
+// like cleanText, but keeps line breaks (at most 2 in a row)
+const cleanNote = (s) => cleanLines(s, NOTE_MAX, NOTE_LINES);
+const cleanReply = (s) => cleanLines(s, REPLY_MAX, REPLY_LINES);
 // Whose note is it: the browser keeps a random "wall key" and sends it with a note; the note stores only
 // its SHA-256, which never leaves the server. Showing the key again proves you wrote it (edit, delete).
 async function ownerOf(key) {
@@ -208,10 +204,10 @@ async function ownerOf(key) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("wall|" + key));
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-// a note as the browser sees it: never the owner hash, only "mine" for the one asking
-// (and "open" for a note nobody owns, from before wall keys: the admin can claim those)
-const shown = (id, { owner, ...note }, asking) =>
-  ({ id, ...note, ...(asking && owner === asking && { mine: true }), ...(!owner && { open: true }) });
+// a note or reply as the browser sees it: never the owner hash, only "mine" for the one asking
+// (and "open" for a legacy note nobody owns: the admin can claim those)
+const shown = (id, note, asking) => shownEntry(id, note, asking, { includeOpen: true });
+const shownReply = (id, reply, asking) => shownEntry(id, reply, asking);
 const number = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(-COORD_LIMIT, Math.min(COORD_LIMIT, n)) : 0;
@@ -331,20 +327,101 @@ export class Room {
     const url = new URL(req.url);
     const ip = req.headers.get("CF-Connecting-IP") || "local";
     const json = (body, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-    const del = url.pathname.replace("%3A", ":").match(/^\/api\/notes\/(note:\d{15}-[a-z0-9]{6})$/);
-    if (req.method === "GET" && url.pathname === "/api/notes") {
+    const path = url.pathname.replaceAll("%3A", ":");
+    const del = path.match(/^\/api\/notes\/(note:\d{15}-[a-z0-9]{6})$/);
+    if (req.method === "GET" && path === "/api/notes") {
       const top = url.searchParams.get("sort") === "top";
       const given = url.searchParams.get("after") || "";
+      const author = cleanAuthorQuery(url.searchParams.get("author"));
       const cursor = NOTE_ID.test(given) || (top && /^top:\d{6}:note:\d{15}-[a-z0-9]{6}$/.test(given)) ? given : null;
       const owner = await ownerOf(req.headers.get("X-Wall-Key"));
-      const { page, next } = top ? await this.topNotes(cursor) : await this.newNotes(cursor);
+      const { page, next } = top ? await this.topNotes(cursor, author) : await this.newNotes(cursor, author);
       // which of these the one asking has liked
       const mine = owner && page.some(([, n]) => n.likes > 0) ? await this.state.storage.get(page.map(([id]) => "likes:" + id)) : null;
       const notes = page.map(([id, n]) => ({ ...shown(id, n, owner), ...(mine?.get("likes:" + id)?.[owner.slice(0, 16)] && { liked: true }) }));
       return json({ notes, next, total: await this.noteCount() });
     }
+    // replies to a note: fetched lazily when its modal opens, stored separately as "reply:<noteId>:<replyId>"
+    const repliesMatch = path.match(/^\/api\/notes\/(note:\d{15}-[a-z0-9]{6})\/replies$/);
+    if (req.method === "GET" && repliesMatch) {
+      const noteId = repliesMatch[1];
+      const owner = await ownerOf(req.headers.get("X-Wall-Key"));
+      const [note, list] = await Promise.all([
+        this.state.storage.get(noteId),
+        this.state.storage.list({ prefix: "reply:" + noteId + ":" }),
+      ]);
+      if (!note) return json({ error: "this note is gone" }, 404);
+      const prefixLen = ("reply:" + noteId + ":").length;
+      const replies = [...list].map(([k, r]) => shownReply(k.slice(prefixLen), r, owner));
+      return json({ note: shown(noteId, note, owner), replies });
+    }
+    if (req.method === "POST" && repliesMatch) {
+      const noteId = repliesMatch[1];
+      const bytes = req.headers.get("Content-Length");
+      if (!bytes || !(Number(bytes) <= REPLY_BYTES)) return json({ error: "reply too long" }, 413);
+      let m;
+      try { m = JSON.parse(await req.text()); } catch { return json({ error: "bad request" }, 400); }
+      const raw = cleanReply(m?.text);
+      if (!raw) return json({ error: "write something first" }, 400);
+      if (hasLink(raw)) return json({ error: "links are not allowed on the wall" }, 400);
+      const text = cleanChat(raw, REPLY_MAX);
+      if (text === null) return json({ error: "reply blocked" }, 400);
+      if (!this.allowed({ ip }, "reply")) return json({ error: "slow down" }, 429);
+      const owner = await ownerOf(m.key);
+      const at = Date.now();
+      const prefix = "reply:" + noteId + ":";
+      const [ban, note, existing] = await Promise.all([
+        this.state.storage.get("ban:" + ip),
+        this.state.storage.get(noteId),
+        this.state.storage.list({ prefix, limit: MAX_REPLIES }),
+      ]);
+      if (ban > at) return json({ error: "you are banned" }, 403);
+      if (!note) return json({ error: "this note is gone" }, 404);
+      if (existing.size >= MAX_REPLIES) return json({ error: "this note has all the replies it can hold" }, 409);
+      const replyId = `r:${String(at).padStart(15, "0")}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
+      const reply = { name: wallName(m.name), gender: gender(m.gender), text, at, ...(owner && { owner }) };
+      await this.state.storage.put(prefix + replyId, reply);
+      const [latestNote, allReplies] = await Promise.all([
+        this.state.storage.get(noteId),
+        this.state.storage.list({ prefix }),
+      ]);
+      if (!latestNote) {
+        await this.state.storage.delete(prefix + replyId);
+        return json({ error: "this note is gone" }, 404);
+      }
+      const replies = allReplies.size;
+      await this.state.storage.put(noteId, { ...latestNote, replies });
+      this.broadcast({ t: "note-reply", noteId, reply: shownReply(replyId, reply), replies });
+      return json({ reply: shownReply(replyId, reply, owner), replies });
+    }
+    const delReply = path.match(/^\/api\/notes\/(note:\d{15}-[a-z0-9]{6})\/replies\/(r:\d{15}-[a-z0-9]{6})$/);
+    if (req.method === "DELETE" && delReply) {
+      const [, noteId, replyId] = delReply;
+      const prefix = "reply:" + noteId + ":";
+      const fullKey = prefix + replyId;
+      const owner = await ownerOf(req.headers.get("X-Wall-Key"));
+      const [ban, reply] = await Promise.all([this.state.storage.get("ban:" + ip), this.state.storage.get(fullKey)]);
+      if (!reply) return json({ error: "this reply is gone" }, 404);
+      const isOwner = Boolean(owner && reply.owner && equal(owner, reply.owner));
+      if (!isOwner) {
+        if (!req.headers.get("Authorization")) return json({ error: "this reply is not yours" }, 403);
+        const check = await this.checkAdmin(ip, (req.headers.get("Authorization") || "").replace(/^Bearer /, ""));
+        if (!check.ok) return json({ error: check.msg }, 401);
+      } else if (ban > Date.now()) {
+        return json({ error: "you are banned" }, 403);
+      }
+      await this.state.storage.delete(fullKey);
+      const [latestNote, remaining] = await Promise.all([
+        this.state.storage.get(noteId),
+        this.state.storage.list({ prefix }),
+      ]);
+      const replies = remaining.size;
+      if (latestNote) await this.state.storage.put(noteId, { ...latestNote, replies });
+      this.broadcast({ t: "note-reply-del", noteId, replyId, replies });
+      return json({ ok: true, replies });
+    }
     // like or unlike a note. One like per wall key; the IP tag kept beside it caps how many one network can give
-    const like = url.pathname.replace("%3A", ":").match(/^\/api\/notes\/(note:\d{15}-[a-z0-9]{6})\/like$/);
+    const like = path.match(/^\/api\/notes\/(note:\d{15}-[a-z0-9]{6})\/like$/);
     if (req.method === "POST" && like) {
       if (!(Number(req.headers.get("Content-Length")) <= 200)) return json({ error: "bad request" }, 400);
       let m;
@@ -449,7 +526,7 @@ export class Room {
     }
     // Notes from before wall keys existed belong to nobody. The admin can take one (it becomes theirs to edit):
     // the only way left to tell whose it was is to ask, and the admin is who gets asked.
-    const claim = url.pathname.replace("%3A", ":").match(/^\/api\/notes\/(note:\d{15}-[a-z0-9]{6})\/claim$/);
+    const claim = path.match(/^\/api\/notes\/(note:\d{15}-[a-z0-9]{6})\/claim$/);
     if (req.method === "POST" && claim) {
       const check = await this.checkAdmin(ip, (req.headers.get("Authorization") || "").replace(/^Bearer /, ""));
       if (!check.ok) return json({ error: check.msg }, 401);
@@ -474,6 +551,9 @@ export class Room {
       let total = await this.noteCount();
       if (await this.state.storage.delete(del[1])) await this.state.storage.put("note-count", (total = Math.max(0, total - 1)));
       await this.state.storage.delete(["likes:" + del[1], topKey(note?.likes | 0, del[1])]); // its likes go with it
+      // its replies go with it too (chunked at 128 keys)
+      const replyKeys = [...(await this.state.storage.list({ prefix: "reply:" + del[1] + ":" })).keys()];
+      for (let i = 0; i < replyKeys.length; i += 128) await this.state.storage.delete(replyKeys.slice(i, i + 128));
       if (note?.owner) await this.ownNote(note.owner, del[1], false);
       this.broadcast({ t: "note-del", id: del[1], total });
       return json({ ok: true });
@@ -481,34 +561,25 @@ export class Room {
     return json({ error: "not found" }, 404);
   }
   // a page of the wall, newest first: [[id, note], ...] and the cursor of the next page (null at the end)
-  async newNotes(cursor) {
-    const found = [...(await this.state.storage.list({ prefix: "note:", reverse: true, limit: NOTES_PAGE + 1, ...(cursor && { end: cursor }) }))];
-    const page = found.slice(0, NOTES_PAGE);
-    return { page, next: found.length > NOTES_PAGE ? page.at(-1)[0] : null };
+  newNotes(cursor, author = "") {
+    return pageNewNotes((o) => this.state.storage.list(o), {
+      cursor,
+      author,
+      limit: NOTES_PAGE,
+      batch: SEARCH_SCAN_BATCH,
+      rounds: SEARCH_SCAN_ROUNDS,
+    });
   }
   // most liked first: the liked notes in the order of the "top:" index, then the ones nobody liked, newest first.
-  // The cursor is a "top:" key while in the first part and a note id in the second.
-  async topNotes(cursor) {
-    const page = [];
-    if (!cursor || cursor.startsWith("top:")) {
-      const keys = [...(await this.state.storage.list({ prefix: "top:", reverse: true, limit: NOTES_PAGE + 1, ...(cursor && { end: cursor }) })).keys()];
-      const ids = keys.slice(0, NOTES_PAGE).map((k) => k.slice(11));
-      const got = ids.length ? await this.state.storage.get(ids) : new Map();
-      for (const id of ids) if (got.has(id)) page.push([id, got.get(id)]);
-      if (keys.length > NOTES_PAGE) return { page, next: keys[NOTES_PAGE - 1] };
-      cursor = AFTER_EVERY_NOTE;
-    }
-    // a few rounds at most: a long run of liked notes gives a short page, and the cursor carries on
-    for (let round = 0; round < 5 && page.length < NOTES_PAGE; round++) {
-      const found = [...(await this.state.storage.list({ prefix: "note:", reverse: true, limit: 100, end: cursor }))];
-      for (const [id, n] of found) {
-        if (page.length === NOTES_PAGE) return { page, next: cursor };
-        cursor = id;
-        if (!(n.likes > 0)) page.push([id, n]);
-      }
-      if (found.length < 100) return { page, next: null };
-    }
-    return { page, next: cursor };
+  topNotes(cursor, author = "") {
+    return pageTopNotes((o) => this.state.storage.list(o), (k) => this.state.storage.get(k), {
+      cursor,
+      author,
+      limit: NOTES_PAGE,
+      batch: SEARCH_SCAN_BATCH,
+      rounds: SEARCH_SCAN_ROUNDS,
+      afterAll: AFTER_EVERY_NOTE,
+    });
   }
   // how many notes the wall holds (kept beside them, so nobody has to list them all)
   // the ids of one wall key's notes. Notes from before this list existed are found once, by reading the wall.

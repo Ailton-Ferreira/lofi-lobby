@@ -1,13 +1,15 @@
 // Message wall: a cork board in the town (3D) and the wall screen it opens (DOM).
-// Notes come from /api/notes (worker/index.js keeps them forever); new and deleted
-// notes arrive live on the room's WebSocket (onNote / onNoteDeleted).
+// Notes come from /api/notes (worker/index.js keeps them forever); new, edited, deleted,
+// liked and replied notes arrive live on the room's WebSocket.
 import * as THREE from "three";
 import "./board.css";
 
 const COLORS = { cream: "#f4ead2", yellow: "#ffe08a", pink: "#ffc2cf", blue: "#bfe0ff", green: "#c9ecb4", lilac: "#dccbff" };
 const NEAR = 5.5; // how close you need to be for the "read the wall" prompt
 const MAX = 2000;
+const REPLY_MAX = 500;
 const PINS = ["#e0473e", "#3e7be0", "#e0b23e", "#3ea86a"];
+const REPLY_ICON = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H6.5L3.5 14v-2.5h-1a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"/></svg>';
 
 // ---- 3D board ----
 // same family as the houses around it: olive-brown planks, darker beams, the green of their roofs
@@ -103,6 +105,8 @@ const ago = (at) => {
   return new Date(at).toLocaleDateString();
 };
 const newestFirst = (a, b) => (a.id < b.id ? 1 : -1);
+const cleanQuery = (s) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 16);
+const matchesAuthor = (n, q) => !q || String(n?.name || "").toLowerCase().includes(q.toLowerCase());
 
 // The "wall key": a random secret kept in this browser. The server stores its hash with each note you
 // write, and showing it again is what lets you edit or delete that note (there are no accounts).
@@ -120,15 +124,21 @@ function wallKey(create) {
 }
 
 export function setupWall({ getName, getGender, isAdmin }) {
-  const notes = new Map(); // id -> note
+  const notes = new Map(); // id -> note (current view: all or author-filtered)
+  const previewNotes = new Map(); // id -> note (unfiltered latest notes for the 3D corkboard)
   const cards = new Map(); // id -> its paper on the cork
   let more = true, loading = false, open = false, color = "cream", total = 0, columns = [];
   // the order of the wall: "top" (most liked first) or "new". The server pages it; `cursor` is where the next page starts
   let sort = "top", cursor = null, round = 0;
+  let authorQuery = "", searchTimer = 0;
   try { if (localStorage.getItem("wall-sort") === "new") sort = "new"; } catch {}
   const inOrder = (a, b) => (sort === "top" && (b.likes | 0) - (a.likes | 0)) || newestFirst(a, b);
   let editing = null; // id of the note being edited (the composer is reused), or null for a new one
   let draft = { text: "", color }; // a new note half written, kept while you edit another
+  let activeReplyNoteId = null; // id of the note whose replies modal is open
+  let replyRound = 0;
+  const shownReplies = new Set();
+  const bufferedReplies = new Map(); // id -> reply received over WS while GET /replies is in flight
 
   const root = $("div");
   root.id = "wall";
@@ -141,6 +151,14 @@ export function setupWall({ getName, getGender, isAdmin }) {
         <button class="write" type="button">+ pin<span> a note</span></button>
         <button class="close" type="button" aria-label="close">✕</button>
       </header>
+      <div class="searchbar">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" class="search-input" maxlength="16" placeholder="search by author…" aria-label="search notes by author" autocomplete="off" spellcheck="false" />
+          <button type="button" class="search-clear" aria-label="clear author search" hidden>✕</button>
+        </div>
+        <small class="search-status" hidden></small>
+      </div>
       <div class="cork">
         <div class="notes"></div>
         <p class="empty" hidden>the wall is empty. be the first.</p>
@@ -160,6 +178,28 @@ export function setupWall({ getName, getGender, isAdmin }) {
       </form>
     </div>
     <div class="over" data-over="zoom" hidden></div>
+    <div class="over" data-over="replies" hidden>
+      <div class="replies-modal paper" role="dialog" aria-label="note replies">
+        <i class="pin"></i>
+        <div class="r-head">
+          <span class="who"></span>
+          <time></time>
+          <button type="button" class="r-close" aria-label="close replies">✕</button>
+        </div>
+        <p class="text r-orig"></p>
+        <div class="r-orig-foot"></div>
+        <div class="r-divider"><span>replies</span><small class="r-count"></small></div>
+        <div class="r-list"></div>
+        <form class="r-form">
+          <textarea maxlength="${REPLY_MAX}" rows="2" placeholder="write a reply…"></textarea>
+          <div class="row">
+            <small class="err"></small>
+            <small class="left"></small>
+            <button type="submit" class="pin-it">reply</button>
+          </div>
+        </form>
+      </div>
+    </div>
     <div class="over" data-over="confirm" hidden>
       <div class="ask paper">
         <i class="pin"></i>
@@ -179,8 +219,19 @@ export function setupWall({ getName, getGender, isAdmin }) {
   const elNotes = root.querySelector(".notes");
   const elCount = root.querySelector(".count");
   const elEmpty = root.querySelector(".empty");
+  const searchInput = root.querySelector(".search-input");
+  const searchClear = root.querySelector(".search-clear");
+  const searchStatus = root.querySelector(".search-status");
   const compose = root.querySelector("[data-over=compose]");
   const zoom = root.querySelector("[data-over=zoom]");
+  const repliesOver = root.querySelector("[data-over=replies]");
+  const repliesBox = repliesOver.querySelector(".replies-modal");
+  const repliesList = repliesBox.querySelector(".r-list");
+  const repliesCountEl = repliesBox.querySelector(".r-count");
+  const replyForm = repliesBox.querySelector(".r-form");
+  const replyArea = replyForm.querySelector("textarea");
+  const replyLeft = replyForm.querySelector(".left");
+  const replyErr = replyForm.querySelector(".err");
   const confirm = root.querySelector("[data-over=confirm]");
   const form = compose.querySelector("form");
   const area = form.querySelector("textarea");
@@ -212,19 +263,31 @@ export function setupWall({ getName, getGender, isAdmin }) {
   };
   area.addEventListener("input", updateLeft);
 
+  const updateReplyLeft = () => {
+    const n = REPLY_MAX - replyArea.value.length;
+    replyLeft.textContent = n < 120 ? `${n} left` : "";
+  };
+  replyArea.addEventListener("input", updateReplyLeft);
+
   // while the wall is open every key belongs to it: no walking, no chat, no game shortcuts.
-  // Esc closes one layer at a time; Cmd/Ctrl+Enter pins the note being written; E or B closes the wall
+  // Esc closes one layer at a time; Cmd/Ctrl+Enter pins the note/reply being written; E or B closes the wall
   addEventListener("keydown", (e) => {
     if (!open) return;
     e.stopPropagation();
+    const typingHere = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
     if (e.key === "Escape") {
+      e.preventDefault(); // don't let <input type="search"> wipe its own value before closing
       if (!confirm.hidden) confirm.hidden = true;
+      else if (!repliesOver.hidden) closeReplies();
       else if (!zoom.hidden) zoom.hidden = true;
       else if (!compose.hidden) closeCompose();
       else close();
-    } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !compose.hidden) form.requestSubmit();
-    // the keys that open the wall also close it (not while writing: there they are letters)
-    else if (/^[eb]$/i.test(e.key) && compose.hidden && confirm.hidden && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) close();
+    } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      if (!compose.hidden) form.requestSubmit();
+      else if (!repliesOver.hidden) replyForm.requestSubmit();
+    }
+    // the keys that open the wall also close it (not while typing in search or modals)
+    else if (/^[eb]$/i.test(e.key) && !typingHere && compose.hidden && confirm.hidden && repliesOver.hidden && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) close();
   }, true);
 
   function card(n) {
@@ -238,7 +301,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
     const time = $("time", "", ago(n.at) + (n.edited ? " · edited" : ""));
     time.dataset.at = n.at;
     if (n.edited) time.title = "edited " + ago(n.edited);
-    foot.append($("span", "who " + n.gender, n.name), time, likeButton(n.id));
+    foot.append($("span", "who " + n.gender, n.name), time, replyButton(n.id), likeButton(n.id));
     el.append($("i", "pin"), text, foot);
     // your own note: edit and delete. The admin can delete any note. Deleting always asks first
     if (n.mine || isAdmin()) {
@@ -262,6 +325,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
       const big = el.cloneNode(true);
       big.classList.remove("long", "new");
       big.querySelector(".acts")?.remove();
+      big.querySelector(".reply-btn").replaceWith(replyButton(n.id));
       big.querySelector(".like").replaceWith(likeButton(n.id)); // a clone doesn't keep the click
       zoom.replaceChildren(big);
       zoom.hidden = false;
@@ -270,9 +334,9 @@ export function setupWall({ getName, getGender, isAdmin }) {
   }
 
   // ---- likes ----
-  // every heart of a note on screen (its paper on the cork, and the same note opened big)
+  // every heart of a note on screen (its paper on the cork, the zoomed note, and the replies modal)
   function paintLike(id, el) {
-    const n = notes.get(id);
+    const n = notes.get(id) || previewNotes.get(id);
     for (const b of el ? [el] : root.querySelectorAll(".like")) {
       if (b.dataset.id !== id || !n) continue;
       b.textContent = "♥" + (n.likes > 0 ? " " + n.likes : "");
@@ -291,12 +355,18 @@ export function setupWall({ getName, getGender, isAdmin }) {
   }
   const liking = new Set(); // notes with a like on its way
   async function like(id) {
-    const n = notes.get(id);
+    const n = notes.get(id) || previewNotes.get(id);
     if (!n || liking.has(id)) return;
     liking.add(id);
     const on = !n.liked;
     // show it at once; the answer (or the room's broadcast) brings the real count
-    const set = (likes, liked) => { const x = notes.get(id); if (x) { x.likes = likes; x.liked = liked; paintLike(id); } };
+    const set = (likes, liked) => {
+      for (const map of [notes, previewNotes]) {
+        const x = map.get(id);
+        if (x) { x.likes = likes; x.liked = liked; }
+      }
+      paintLike(id);
+    };
     set(Math.max(0, (n.likes | 0) + (on ? 1 : -1)), on);
     try {
       const r = await fetch(`/api/notes/${id}/like`, {
@@ -306,17 +376,301 @@ export function setupWall({ getName, getGender, isAdmin }) {
       if (!r.ok) throw new Error(body.error || "could not like it");
       set(body.likes, body.liked);
     } catch (x) {
-      set(Math.max(0, (notes.get(id)?.likes | 0) + (on ? -1 : 1)), !on);
+      const cur = notes.get(id) || previewNotes.get(id);
+      set(Math.max(0, (cur?.likes | 0) + (on ? -1 : 1)), !on);
       for (const b of root.querySelectorAll(".like")) if (b.dataset.id === id) b.title = x.message;
     }
     liking.delete(id);
   }
   function onNoteLiked(id, likes) {
-    const n = notes.get(id);
-    if (!n || liking.has(id)) return; // our own like: its answer has the count
-    n.likes = likes;
+    if (liking.has(id)) return; // our own like: its answer has the count
+    for (const map of [notes, previewNotes]) {
+      const n = map.get(id);
+      if (n) n.likes = likes;
+    }
     paintLike(id);
   }
+
+  // ---- replies ----
+  function paintReply(id, el) {
+    const n = notes.get(id) || previewNotes.get(id);
+    const count = n?.replies | 0;
+    for (const b of el ? [el] : root.querySelectorAll(".reply-btn")) {
+      if (b.dataset.id !== id || !n) continue;
+      b.innerHTML = REPLY_ICON;
+      if (count > 0) b.append(" " + count);
+      b.classList.toggle("has", count > 0);
+      b.title = count ? `${count} ${count === 1 ? "reply" : "replies"}` : "reply";
+      b.setAttribute("aria-label", count ? `replies (${count})` : "reply to note");
+    }
+    if (activeReplyNoteId === id && !repliesOver.hidden) {
+      repliesCountEl.textContent = count ? `(${count})` : "";
+    }
+  }
+  function replyButton(id) {
+    const b = $("button", "reply-btn");
+    b.type = "button";
+    b.dataset.id = id;
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      zoom.hidden = true;
+      openReplies(id);
+    });
+    paintReply(id, b);
+    return b;
+  }
+
+  function renderReplyItem(noteId, r) {
+    const item = $("article", "r-item");
+    item.dataset.replyId = r.id;
+    const head = $("div", "r-item-head");
+    const who = $("span", "who " + (r.gender === "female" ? "female" : "male"), r.name);
+    const time = $("time", "", ago(r.at));
+    time.title = new Date(r.at).toLocaleString();
+    head.append(who, time);
+    if (r.mine || isAdmin()) {
+      const acts = $("div", "r-acts");
+      const delBtn = $("button", "r-del", "delete");
+      delBtn.type = "button";
+      delBtn.addEventListener("click", () => {
+        if (acts.dataset.confirm === "1") return;
+        acts.dataset.confirm = "1";
+        const ask = $("span", "r-confirm");
+        const label = $("small", "", "delete?");
+        const yes = $("button", "r-yes", "yes");
+        const no = $("button", "r-no", "no");
+        yes.type = no.type = "button";
+        no.addEventListener("click", () => { delete acts.dataset.confirm; acts.replaceChildren(delBtn); });
+        yes.addEventListener("click", () => deleteReply(noteId, r, item, acts, delBtn));
+        ask.append(label, yes, no);
+        acts.replaceChildren(ask);
+      });
+      acts.append(delBtn);
+      head.append(acts);
+    }
+    const body = $("p", "r-body", r.text); // textContent: safe
+    item.append(head, body);
+    return item;
+  }
+
+  function setRepliesEmpty(msg) {
+    const old = repliesList.querySelector(".r-empty");
+    if (old) old.remove();
+    if (!repliesList.querySelector(".r-item")) {
+      repliesList.append($("p", "r-empty", msg));
+    }
+  }
+
+  async function openReplies(noteId) {
+    const n = notes.get(noteId) || previewNotes.get(noteId);
+    if (!n) return;
+    activeReplyNoteId = noteId;
+    const roundNow = ++replyRound;
+    shownReplies.clear();
+    bufferedReplies.clear();
+
+    const h = hash(n.id);
+    repliesBox.dataset.color = n.color || "cream";
+    repliesBox.style.setProperty("--pin", PINS[h % 4]);
+    const headWho = repliesBox.querySelector(".r-head .who");
+    headWho.className = "who " + (n.gender === "female" ? "female" : "male");
+    headWho.textContent = n.name;
+    const headTime = repliesBox.querySelector(".r-head time");
+    headTime.textContent = ago(n.at) + (n.edited ? " · edited" : "");
+    headTime.title = n.edited ? "edited " + ago(n.edited) : new Date(n.at).toLocaleString();
+    repliesBox.querySelector(".r-orig").textContent = n.text;
+    repliesBox.querySelector(".r-orig-foot").replaceChildren(likeButton(n.id));
+    repliesCountEl.textContent = (n.replies | 0) > 0 ? `(${n.replies | 0})` : "";
+
+    repliesList.replaceChildren($("p", "r-empty", "loading replies…"));
+    replyForm.classList.remove("busy");
+    replyErr.textContent = "";
+    replyArea.value = "";
+    updateReplyLeft();
+    repliesOver.hidden = false;
+    replyArea.focus({ preventScroll: true });
+
+    try {
+      const key = wallKey();
+      const r = await fetch(`/api/notes/${noteId}/replies`, key ? { headers: { "X-Wall-Key": key } } : {});
+      const body = await r.json().catch(() => ({}));
+      if (roundNow !== replyRound || activeReplyNoteId !== noteId || repliesOver.hidden) return;
+      if (!r.ok) throw new Error(body.error || "could not load replies");
+      repliesList.replaceChildren();
+      shownReplies.clear();
+      for (const rep of body.replies || []) {
+        if (shownReplies.has(rep.id)) continue;
+        shownReplies.add(rep.id);
+        repliesList.append(renderReplyItem(noteId, rep));
+      }
+      for (const rep of bufferedReplies.values()) {
+        if (shownReplies.has(rep.id)) continue;
+        shownReplies.add(rep.id);
+        repliesList.append(renderReplyItem(noteId, rep));
+      }
+      bufferedReplies.clear();
+      if (body.note) {
+        const count = Math.max(body.note.replies | 0, shownReplies.size);
+        for (const map of [notes, previewNotes]) {
+          const cur = map.get(noteId);
+          if (cur) cur.replies = count;
+        }
+        paintReply(noteId);
+      }
+      setRepliesEmpty("no replies yet. start the conversation!");
+      repliesList.scrollTop = repliesList.scrollHeight;
+    } catch (x) {
+      if (roundNow !== replyRound || activeReplyNoteId !== noteId || repliesOver.hidden) return;
+      repliesList.replaceChildren($("p", "r-empty", x.message || "could not load replies"));
+    }
+  }
+
+  function closeReplies() {
+    activeReplyNoteId = null;
+    replyRound++;
+    shownReplies.clear();
+    bufferedReplies.clear();
+    repliesOver.hidden = true;
+    replyForm.classList.remove("busy");
+    replyErr.textContent = "";
+  }
+
+  async function deleteReply(noteId, r, item, acts, delBtn) {
+    const headers = {};
+    if (r.mine) headers["X-Wall-Key"] = wallKey();
+    else try { headers.Authorization = "Bearer " + (localStorage.getItem("admin-password") || ""); } catch {}
+    item.classList.add("busy");
+    replyErr.textContent = "";
+    try {
+      const res = await fetch(`/api/notes/${noteId}/replies/${r.id}`, { method: "DELETE", headers });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "could not delete reply");
+      onNoteReplyDeleted(noteId, r.id, body.replies);
+    } catch (x) {
+      item.classList.remove("busy");
+      delete acts.dataset.confirm;
+      acts.replaceChildren(delBtn);
+      replyErr.textContent = x.message;
+    }
+  }
+
+  replyForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (replyForm.classList.contains("busy")) return;
+    const noteId = activeReplyNoteId;
+    if (!noteId) return;
+    const roundAtSend = replyRound;
+    const text = replyArea.value.trim();
+    if (!text) return replyArea.focus({ preventScroll: true });
+    replyErr.textContent = "";
+    replyForm.classList.add("busy");
+    try {
+      const r = await fetch(`/api/notes/${noteId}/replies`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, name: getName(), gender: getGender(), key: wallKey(true) }),
+      });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.error || "could not send reply");
+      for (const map of [notes, previewNotes]) {
+        const cur = map.get(noteId);
+        if (cur) cur.replies = body.replies;
+      }
+      paintReply(noteId);
+      if (roundAtSend === replyRound && activeReplyNoteId === noteId && !repliesOver.hidden) {
+        replyArea.value = "";
+        updateReplyLeft();
+        // if WebSocket broadcast already inserted this id, upgrade it with `mine: true`
+        const existing = repliesList.querySelector(`[data-reply-id="${body.reply.id}"]`);
+        const node = renderReplyItem(noteId, body.reply);
+        if (existing) existing.replaceWith(node);
+        else {
+          repliesList.querySelector(".r-empty")?.remove();
+          shownReplies.add(body.reply.id);
+          repliesList.append(node);
+        }
+        repliesList.scrollTop = repliesList.scrollHeight;
+      }
+    } catch (x) {
+      if (roundAtSend === replyRound && activeReplyNoteId === noteId && !repliesOver.hidden) {
+        replyErr.textContent = x.message;
+      }
+    }
+    if (roundAtSend === replyRound && activeReplyNoteId === noteId && !repliesOver.hidden) {
+      replyForm.classList.remove("busy");
+    }
+  });
+
+  repliesOver.querySelector(".r-close").addEventListener("click", closeReplies);
+  repliesOver.addEventListener("click", (e) => e.target === repliesOver && closeReplies());
+
+  function onNoteReply(noteId, reply, count) {
+    for (const map of [notes, previewNotes]) {
+      const n = map.get(noteId);
+      if (n && count != null) n.replies = count;
+    }
+    paintReply(noteId);
+    if (activeReplyNoteId === noteId && !repliesOver.hidden && reply && !shownReplies.has(reply.id)) {
+      // if GET /replies is still loading, buffer so replaceChildren() doesn't wipe it
+      if (repliesList.querySelector(".r-empty")?.textContent === "loading replies…") {
+        bufferedReplies.set(reply.id, reply);
+        return;
+      }
+      const atBottom = repliesList.scrollHeight - repliesList.scrollTop - repliesList.clientHeight < 40;
+      repliesList.querySelector(".r-empty")?.remove();
+      shownReplies.add(reply.id);
+      repliesList.append(renderReplyItem(noteId, reply));
+      if (atBottom) repliesList.scrollTop = repliesList.scrollHeight;
+    }
+  }
+
+  function onNoteReplyDeleted(noteId, replyId, count) {
+    for (const map of [notes, previewNotes]) {
+      const n = map.get(noteId);
+      if (n && count != null) n.replies = count;
+    }
+    paintReply(noteId);
+    if (activeReplyNoteId === noteId && !repliesOver.hidden) {
+      bufferedReplies.delete(replyId);
+      shownReplies.delete(replyId);
+      repliesList.querySelector(`[data-reply-id="${replyId}"]`)?.remove();
+      if (repliesList.querySelector(".r-empty")?.textContent !== "loading replies…") {
+        setRepliesEmpty("no replies yet. start the conversation!");
+      }
+    }
+  }
+
+  // ---- author search & sort ----
+  function resetList() {
+    round++; // a page still on its way belongs to the previous query/order: drop it
+    notes.clear();
+    cursor = null;
+    more = true;
+    loading = false;
+    layout();
+    elCork.scrollTop = 0;
+    load();
+  }
+
+  function applySearch(raw, immediate = false) {
+    const next = cleanQuery(raw);
+    searchClear.hidden = !searchInput.value;
+    clearTimeout(searchTimer);
+    const commit = () => {
+      if (next === authorQuery) return;
+      authorQuery = next;
+      resetList();
+    };
+    if (immediate) commit();
+    else searchTimer = setTimeout(commit, 180);
+  }
+  searchInput.addEventListener("input", () => applySearch(searchInput.value, false));
+  searchInput.addEventListener("search", () => applySearch(searchInput.value, true));
+  searchClear.addEventListener("click", () => {
+    searchInput.value = "";
+    applySearch("", true);
+    searchInput.focus({ preventScroll: true });
+  });
 
   // switching the order starts the wall over from the server
   const sortButtons = [...root.querySelectorAll("[data-sort]")];
@@ -327,14 +681,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
     sort = b.dataset.sort;
     try { localStorage.setItem("wall-sort", sort); } catch {}
     markSort();
-    round++; // a page still on its way belongs to the other order: drop it
-    notes.clear();
-    cursor = null;
-    more = true;
-    loading = false;
-    layout();
-    elCork.scrollTop = 0;
-    load();
+    resetList();
   }));
 
   // Masonry by hand: each note goes to the shortest column, so older notes loading in (or a new
@@ -358,20 +705,30 @@ export function setupWall({ getName, getGender, isAdmin }) {
     status();
   }
   function status() {
+    elEmpty.textContent = authorQuery ? `no notes found for "${authorQuery}"` : "the wall is empty. be the first.";
     elEmpty.hidden = notes.size > 0 || loading;
-    const n = Math.max(total, notes.size);
+    searchStatus.hidden = !authorQuery;
+    if (authorQuery) {
+      searchStatus.textContent = loading && !notes.size ? "searching…" : `${notes.size}${more ? "+" : ""} found`;
+    }
+    const n = Math.max(total, previewNotes.size);
     elCount.textContent = n ? `${n.toLocaleString()} ${n === 1 ? "note" : "notes"}` : "";
-    paintCork([...notes.values()].sort(newestFirst));
+    paintCork([...previewNotes.values()].sort(newestFirst));
   }
   new ResizeObserver(() => open && columns.length !== columnCount() && layout()).observe(elCork);
 
   async function load() {
     if (loading || !more) return;
     loading = true;
+    if (authorQuery) status();
     const mine = round;
+    const query = authorQuery;
     try {
       const key = wallKey(); // tells the server which notes are yours, and which you liked
-      const r = await fetch(`/api/notes?sort=${sort}` + (cursor ? "&after=" + encodeURIComponent(cursor) : ""), key ? { headers: { "X-Wall-Key": key } } : {});
+      const params = new URLSearchParams({ sort });
+      if (query) params.set("author", query);
+      if (cursor) params.set("after", cursor);
+      const r = await fetch(`/api/notes?${params}`, key ? { headers: { "X-Wall-Key": key } } : {});
       const body = await r.json();
       if (mine !== round) return;
       cursor = body.next;
@@ -379,6 +736,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
       total = body.total;
       loading = false;
       for (const n of body.notes) {
+        if (!query) previewNotes.set(n.id, n);
         if (notes.has(n.id)) continue;
         notes.set(n.id, n);
         if (open) place(n, "append");
@@ -504,31 +862,62 @@ export function setupWall({ getName, getGender, isAdmin }) {
     root.hidden = true;
     zoom.hidden = true;
     confirm.hidden = true;
+    if (!repliesOver.hidden) closeReplies();
     if (!compose.hidden) closeCompose();
   }
 
   // live, from the room's WebSocket (and our own note, from the POST: whichever comes first)
   function onNote(n, count) {
     if (count) total = count;
-    if (!notes.has(n.id)) {
-      notes.set(n.id, n);
-      if (open) place(n, "prepend").classList.add("new");
-    } else if (n.mine && !notes.get(n.id).mine) onNoteEdited(n); // the broadcast got here before our own answer
+    previewNotes.set(n.id, n);
+    if (matchesAuthor(n, authorQuery)) {
+      if (!notes.has(n.id)) {
+        notes.set(n.id, n);
+        if (open) place(n, "prepend").classList.add("new");
+      } else if (n.mine && !notes.get(n.id).mine) onNoteEdited(n); // the broadcast got here before our own answer
+    }
     status();
   }
   function onNoteEdited(n) {
+    const oldPrev = previewNotes.get(n.id);
+    const mergedPrev = oldPrev ? { ...n, mine: n.mine || (oldPrev.mine && !n.open), liked: oldPrev.liked, replies: n.replies ?? oldPrev.replies } : n;
+    if (oldPrev) previewNotes.set(n.id, mergedPrev);
     const old = notes.get(n.id);
-    if (!old) return; // not loaded here yet: it will come edited when it loads
-    notes.set(n.id, { ...n, mine: n.mine || (old.mine && !n.open), liked: old.liked }); // what the room sends doesn't say what is yours
-    if (open) place(notes.get(n.id));
+    const merged = old ? { ...n, mine: n.mine || (old.mine && !n.open), liked: old.liked, replies: n.replies ?? old.replies } : mergedPrev;
+    if (old) {
+      if (!matchesAuthor(merged, authorQuery)) {
+        notes.delete(n.id);
+        cards.get(n.id)?.remove();
+        cards.delete(n.id);
+      } else {
+        notes.set(n.id, merged);
+        if (open) place(merged);
+      }
+    } else if (authorQuery && matchesAuthor(merged, authorQuery)) {
+      notes.set(n.id, merged);
+      if (open) place(merged, "prepend");
+    }
+    if (activeReplyNoteId === n.id && !repliesOver.hidden) {
+      repliesBox.dataset.color = merged.color || "cream";
+      repliesBox.querySelector(".r-orig").textContent = merged.text;
+      const headWho = repliesBox.querySelector(".r-head .who");
+      headWho.className = "who " + (merged.gender === "female" ? "female" : "male");
+      headWho.textContent = merged.name;
+      const headTime = repliesBox.querySelector(".r-head time");
+      headTime.textContent = ago(merged.at) + (merged.edited ? " · edited" : "");
+      if (merged.edited) headTime.title = "edited " + ago(merged.edited);
+    }
     status();
   }
   function onNoteDeleted(id, count) {
     if (count != null) total = count;
-    else if (notes.has(id)) total = Math.max(0, total - 1);
+    else if (notes.has(id) || previewNotes.has(id)) total = Math.max(0, total - 1);
     notes.delete(id);
+    previewNotes.delete(id);
     if (deleting?.id === id) confirm.hidden = true;
     if (editing === id && !compose.hidden) compose.hidden = true;
+    if (!zoom.hidden && zoom.querySelector(".like")?.dataset.id === id) zoom.hidden = true;
+    if (activeReplyNoteId === id && !repliesOver.hidden) closeReplies();
     cards.get(id)?.remove();
     cards.delete(id);
     status();
@@ -544,5 +933,5 @@ export function setupWall({ getName, getGender, isAdmin }) {
       body: JSON.stringify({ name: getName(), gender: getGender(), key }),
     }).catch(() => {});
   }
-  return { show, close, isOpen: () => open, rename, onNote, onNoteEdited, onNoteDeleted, onNoteLiked, NEAR };
+  return { show, close, isOpen: () => open, rename, onNote, onNoteEdited, onNoteDeleted, onNoteLiked, onNoteReply, onNoteReplyDeleted, NEAR };
 }
