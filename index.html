@@ -261,7 +261,6 @@
     #chat-toggle { display: block; position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 4;
                    font: inherit; font-size: 13px; color: #F2F2F5; background: rgba(10,10,14,.75); border: 1px solid rgba(255,255,255,.2);
                    border-radius: 22px; padding: 10px 16px; backdrop-filter: none; box-shadow: none; }
-    #chat-toggle.unread::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: #ffc95a; }
     #chat { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: 46vh; border-radius: 12px 12px 0 0;
             padding-bottom: env(safe-area-inset-bottom); transform: translateY(100%); transition: transform .2s; z-index: 5; }
     #chat[hidden] { display: flex !important; }
@@ -538,8 +537,9 @@
       chatToggle.classList.remove("unread");
     });
   }
-  new MutationObserver(() => {
-    if (coarse ? !chat.classList.contains("open") : chat.hidden) chatToggle.classList.add("unread");
+  new MutationObserver((muts) => {
+    const liveAdd = muts.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && !n.dataset?.replay));
+    if (liveAdd && (coarse ? !chat.classList.contains("open") : chat.hidden)) chatToggle.classList.add("unread");
   }).observe(document.querySelector("#msgs"), { childList: true });
   addEventListener("keydown", (e) => {
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;

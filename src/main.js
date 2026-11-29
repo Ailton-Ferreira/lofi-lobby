@@ -3555,7 +3555,7 @@ function connect() {
     else if (m.t === "history") {
       // what was said before we arrived (also on reconnect, so start clean)
       elMsgs.replaceChildren();
-      m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs, c.n));
+      m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs, c.n, true));
       elMsgs.scrollTop = elMsgs.scrollHeight;
     }
     else if (m.t === "radio") receiveCommand(m.command);
@@ -3829,9 +3829,10 @@ function showPrs(el, prs) {
   ball.style.backgroundPosition = `${(PR_TIERS.length - 1 - tier) * (100 / (PR_TIERS.length - 1))}% 0`;
   el.append(ball, prsText(prs));
 }
-function addToHistory(name, text, id, admin, color, prs = 0, n = -1) {
+function addToHistory(name, text, id, admin, color, prs = 0, n = -1, replay = false) {
   const d = document.createElement("div");
   d.className = admin ? "m admin" : "m";
+  if (replay) d.dataset.replay = "1";
   const s = document.createElement("small");
   s.textContent = name;
   if (prs > 0) showPrs(s.appendChild(Object.assign(document.createElement("span"), { className: "prs" })), prs);
@@ -4234,29 +4235,28 @@ const social = setupSocial({
   elInput,
   showChat: () => setChatHidden(false),
 });
-function setChatHidden(hidden) {
+function setChatHidden(hidden, save = true) {
   if (MOBILE) return;
   chatHidden = !!hidden;
   elChat.hidden = chatHidden;
   chatVisBtn?.classList.toggle("on", chatHidden);
   chatVisBtn?.setAttribute("aria-label", chatHidden ? "show chat" : "hide chat");
   chatVisBtn?.setAttribute("aria-pressed", String(chatHidden));
-  if (chatToggleBtn) {
-    chatToggleBtn.title = "show chat (H)";
-    chatToggleBtn.setAttribute("aria-label", "show chat");
-  }
-  try { localStorage.setItem("chat-hidden", chatHidden ? "1" : "0"); } catch {}
+  if (save) try { localStorage.setItem("chat-hidden", chatHidden ? "1" : "0"); } catch {}
   if (chatHidden) {
     if (elChat.contains(document.activeElement)) document.activeElement.blur();
     atList.hidden = true;
     modMenu.hidden = true;
   } else {
     chatToggleBtn?.classList.remove("unread");
-    elMsgs.scrollTop = elMsgs.scrollHeight;
     social.onChatShown?.();
   }
 }
-setChatHidden(chatHidden);
+if (!MOBILE && chatToggleBtn) {
+  chatToggleBtn.title = "show chat (H)";
+  chatToggleBtn.setAttribute("aria-label", "show chat");
+}
+setChatHidden(chatHidden, false);
 chatVisBtn?.addEventListener("click", (e) => {
   e.currentTarget.blur();
   setChatHidden(!chatHidden);

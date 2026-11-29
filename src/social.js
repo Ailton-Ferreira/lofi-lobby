@@ -75,7 +75,7 @@ const confirmIcon = (name, label, question, fn, kind = "danger") => {
  *   send(msg) -> boolean (false when offline), paintName(el, color), showPrs(el, prs),
  *   login() and logout() (the GitHub login), say(text) (a system line in the room's chat),
  *   me() -> { name, color, prs, gender, cap }, look(gender, cap) -> Promise<canvas> (a trainer's
- *   front frame), elMsgs and elInput (the room chat's list and box)
+ *   front frame), elMsgs and elInput (the room chat's list and box), showChat() (optional desktop unhide)
  */
 export function setupSocial(game) {
   let account = null; // { n, login, at, medals } once this browser is logged in
@@ -391,7 +391,8 @@ export function setupSocial(game) {
       });
       input.addEventListener("keydown", (e) => e.key === "Escape" && input.blur());
       const bar = $("header", {}, $("i", { className: "dot" }), $("b", { className: "nm" }), $("small", { textContent: `#${c.n}` }),
-        icon("dock", "back into the chat", () => (dock(c), show(c.n))), icon("no", "close", () => closeChat(c.n), "close"));
+        icon("dock", "back into the chat", () => (dock(c), show(c.n), game.showChat?.(), !TOUCH && game.elInput.focus())),
+        icon("no", "close", () => closeChat(c.n), "close"));
       bar.addEventListener("pointerdown", (e) => {
         if (e.target.closest("button")) return;
         const r = c.win.getBoundingClientRect();
@@ -459,7 +460,10 @@ export function setupSocial(game) {
       return;
     }
     const c = chats.get(active);
-    if (c && watching(c) && c.unread) {
+    if (!c) return;
+    if (!c.loaded) game.send({ t: "dm-open", n: active });
+    else drawChat(c);
+    if (watching(c) && c.unread) {
       c.unread = 0;
       if (known(active)) known(active).unread = 0;
       game.send({ t: "dm-read", n: active });
