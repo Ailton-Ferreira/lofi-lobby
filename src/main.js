@@ -3484,6 +3484,8 @@ const otherGear = (o) =>
 function removeOther(id) {
   const o = others.get(id);
   if (!o) return;
+  const bubble = bubbles.get(o.mesh);
+  if (bubble) bubble.el.remove(), bubbles.delete(o.mesh);
   scene.remove(o.mesh);
   if (o.held) scene.remove(o.held), o.held.material.dispose();
   o.gear?.dispose();
@@ -3857,7 +3859,7 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1) {
   if (atBottom || name === NAME) elMsgs.scrollTop = elMsgs.scrollHeight;
 }
 
-function showBubble(owner, text, mention = false) {
+function showBubble(owner, text, mention = false, speaker = null, color = "") {
   let b = bubbles.get(owner);
   if (!b) {
     b = {
@@ -3868,9 +3870,24 @@ function showBubble(owner, text, mention = false) {
     bubbles.set(owner, b);
   }
   b.el.classList.toggle("mention", mention);
-  b.el.replaceChildren(
-    Object.assign(document.createElement("span"), { textContent: text }),
-  );
+  if (speaker) {
+    paintName(b.el, color);
+    const line = document.createElement("span");
+    const label = Object.assign(document.createElement("strong"), { textContent: `${speaker}: ` });
+    const message = document.createElement("span");
+    mentionText(message, mentionParts(text));
+    line.append(label, message);
+    b.el.append(line);
+    b.el.querySelector(".leaving")?.remove();
+    if (b.el.children.length > 3) {
+      const oldest = b.el.firstElementChild;
+      oldest.classList.add("leaving");
+      oldest.addEventListener("animationend", () => oldest.remove(), { once: true });
+    }
+    b.el.classList.add("chat-bubble");
+  } else {
+    b.el.replaceChildren(Object.assign(document.createElement("span"), { textContent: text }));
+  }
   b.el.style.opacity = 1;
   b.until = performance.now() + 4000 + text.length * 60; // stays longer if long
 }
@@ -4029,7 +4046,7 @@ function updateBubbles() {
 function receiveChat(id, name, text, admin, color, prs, n) {
   addToHistory(name, text, id, admin, color, prs, n);
   const owner = id === myId || id === "me" ? sprite : others.get(id)?.mesh;
-  if (owner) showBubble(owner, text, owner !== sprite && mentionsMe(mentionParts(text)));
+  if (owner) showBubble(owner, text, owner !== sprite && mentionsMe(mentionParts(text)), name, color);
 }
 
 // tapping send must not steal focus from the box (it would close the phone keyboard)

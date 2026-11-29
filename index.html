@@ -77,6 +77,13 @@
                 color: #F2F2F5; text-align: center; overflow-wrap: anywhere; background: rgba(0,0,0,.74);
                 clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(50% + 6px) calc(100% - 7px),
                                    50% 100%, calc(50% - 6px) calc(100% - 7px), 0 calc(100% - 7px)); }
+  .bubble.chat-bubble { display: flex; flex-direction: column; gap: 3px; max-width: min(280px, 75vw); }
+  .bubble.chat-bubble > span { border-top: 3px solid var(--name, #F2F2F5); text-align: left; }
+  .bubble.chat-bubble > span:not(:last-child) { padding-bottom: 6px; clip-path: none; }
+  .bubble.chat-bubble > span.leaving { animation: bubble-leave .3s ease-out forwards; }
+  @keyframes bubble-leave { to { opacity: 0; transform: translateY(-6px); } }
+  .bubble.chat-bubble strong { color: var(--name, #F2F2F5); font-size: 11px; }
+  .bubble.chat-bubble > span > span { display: inline; padding: 0; background: none; clip-path: none; }
   .tag.mod { pointer-events: auto; cursor: pointer; }
   .tag.mod:hover, #msgs .m small.mod:hover { color: #ffc95a; text-decoration: underline; }
   #msgs .m small.mod { cursor: pointer; }
