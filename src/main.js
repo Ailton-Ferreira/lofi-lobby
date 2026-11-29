@@ -3,6 +3,7 @@ import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
+import { createReactions } from "./reactions.js";
 import { createBoard, setupWall } from "./board.js";
 import { createStones } from "./stones.js";
 import { addSitFrames, sitFramePos } from "./ground-sit.js";
@@ -3546,7 +3547,9 @@ function connect() {
     else if (m.t === "state") m.players.forEach(createOther);
     else if (m.t === "joined") createOther(m.player);
     else if (m.t === "left") removeOther(m.id);
-    else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n);
+    else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n, m.mid, m.reactions, m.mine);
+    else if (m.t === "react") chatReactions.update(m.mid, m.reactions, m.mine);
+    else if (m.t === "react-mine") chatReactions.setMineMap(m.mine);
     else if (social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
     else if (m.t === "acct") {
       const o = others.get(m.id);
@@ -3554,8 +3557,9 @@ function connect() {
     }
     else if (m.t === "history") {
       // what was said before we arrived (also on reconnect, so start clean)
+      chatReactions.clear();
       elMsgs.replaceChildren();
-      m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs, c.n));
+      m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs, c.n, c.mid, c.reactions, c.mine));
       elMsgs.scrollTop = elMsgs.scrollHeight;
     }
     else if (m.t === "radio") receiveCommand(m.command);
@@ -3767,6 +3771,14 @@ function updateOthers(dt) {
 // ---- Chat + bubble above the head ----
 const elMsgs = document.querySelector("#msgs");
 const elInput = document.querySelector("#msg");
+const chatReactions = createReactions({
+  msgsEl: elMsgs,
+  send: (mid, emoji) => {
+    if (!MULTIPLAYER || ws?.readyState !== 1) return false;
+    ws.send(JSON.stringify({ t: "react", mid, emoji }));
+    return true;
+  },
+});
 const bubbles = new Map(); // owner (mesh) -> { el, until }
 // any text field (chat or the admin login): game keys and the Enter shortcut stay out of it
 const typing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
@@ -3829,7 +3841,7 @@ function showPrs(el, prs) {
   ball.style.backgroundPosition = `${(PR_TIERS.length - 1 - tier) * (100 / (PR_TIERS.length - 1))}% 0`;
   el.append(ball, prsText(prs));
 }
-function addToHistory(name, text, id, admin, color, prs = 0, n = -1) {
+function addToHistory(name, text, id, admin, color, prs = 0, n = -1, mid = "", reactions = null, mine = null) {
   const d = document.createElement("div");
   d.className = admin ? "m admin" : "m";
   const s = document.createElement("small");
@@ -3850,6 +3862,7 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1) {
     if (mentionsMe(parts) && id !== myId && id !== "me") d.classList.add("mention");
   }
   d.append(s, t);
+  if (mid && name !== "system") chatReactions.attach(d, mid, reactions, mine);
   // follow new messages only if already at the bottom (don't yank someone reading old ones)
   const atBottom = elMsgs.scrollHeight - elMsgs.scrollTop - elMsgs.clientHeight < 40;
   elMsgs.append(d);
@@ -4026,8 +4039,8 @@ function updateBubbles() {
   }
 }
 
-function receiveChat(id, name, text, admin, color, prs, n) {
-  addToHistory(name, text, id, admin, color, prs, n);
+function receiveChat(id, name, text, admin, color, prs, n, mid, reactions, mine) {
+  addToHistory(name, text, id, admin, color, prs, n, mid, reactions, mine);
   const owner = id === myId || id === "me" ? sprite : others.get(id)?.mesh;
   if (owner) showBubble(owner, text, owner !== sprite && mentionsMe(mentionParts(text)));
 }
@@ -4062,7 +4075,7 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   if (social.sendChat(text)) return; // a private chat's tab is open: it goes to that friend only
   if (MULTIPLAYER && ws?.readyState === 1)
     ws.send(JSON.stringify({ t: "chat", text }));
-  else receiveChat("me", NAME, text, false, COLOR); // offline: show only to me
+  else receiveChat("me", NAME, text, false, COLOR, 0, -1, Math.random().toString(16).slice(2, 10).padEnd(8, "0")); // offline: show only to me
 });
 // Enter opens the chat; Esc leaves it
 addEventListener("keydown", (e) => {
@@ -4556,6 +4569,7 @@ async function travel(portal) {
   myLeaveToken = "";
   if (old && old.readyState <= 1) try { old.close(1000, "travel"); } catch {}
   [...others.keys()].forEach(removeOther);
+  chatReactions.clear();
   elMsgs.replaceChildren(); // the next room's chat is its own (it sends its history)
   sceneId = portal.to;
   useWorld(sceneId);

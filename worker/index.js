@@ -2,7 +2,7 @@
 // one scene (/ws/<scene>) and sees that scene's players, chat and seats; the rest is shared.
 // Protocol (JSON):
 //   client -> server: { t: "hello", name, gender, color, cap, x, z, dir } | { t: "pos", x, z, dir, step, run }
-//                     { t: "chat", text } | { t: "name", name } | { t: "gender", gender, cap }
+//                     { t: "chat", text } | { t: "react", mid, emoji } | { t: "name", name } | { t: "gender", gender, cap }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
 //                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, or -1 to stand; n numbers the request)
 //                     { t: "capy" }   (feed the capybara)
@@ -23,7 +23,8 @@
 //   server -> client: { t: "you", id, v, now, token } (now: the room's clock, for what everyone must see at the same moment;
 //                                                     token: only this connection knows it, for /api/leave) | { t: "state", players: [...] }
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
-//                     { t: "chat", id, name, color, text, at } | { t: "name", id, name } | { t: "color", id, color }
+//                     { t: "chat", mid, id, name, color, text, at } | { t: "react", mid, reactions, mine? } | { t: "react-mine", mine }
+//                     { t: "name", id, name } | { t: "color", id, color }
 //                     { t: "gender", id, gender, cap } | { t: "radio", command } | { t: "error", msg }
 //                     { t: "stone", id, pts }   (that player skipped a stone; the clients animate it)
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
@@ -43,7 +44,7 @@
 //                                                 (accounts, friends and private chat: worker/social.js; players and chat also carry n)
 //                     { t: "contrib", id, prs }   (that player is a contributor with prs merged pull requests;
 //                                                  players and chat also carry prs)
-//                     { t: "history", messages: [{ id, name, text, at }] } (on join)
+//                     { t: "history", messages: [{ mid, id, name, text, at, reactions?, mine? }] } (on join)
 //                     { t: "notice", msg } | { t: "rename", name } (your name was refused)
 //                     { t: "who", id, tag, names, sameTag } (admin only)
 //                     { t: "kicked", msg } (the server closes you; don't reconnect)
@@ -145,7 +146,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], sit: [20, 6], like: [30, 0.5], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
+const RATES = { pos: [30, 20], chat: [8, 1], react: [20, 4], sit: [20, 6], like: [30, 0.5], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -178,6 +179,7 @@ function safeClose(ws, code = 1000, reason = "") {
 import { badName, cleanChat, hasLink, normalize } from "./moderation.js";
 import { HOME, ROOMS, roomOfPath } from "./rooms.js";
 import { renamedNotes, wallName } from "./notes.js";
+import { isMessageId, isReactionEmoji, publicMessage, reactionActor, reactionMine, toggleReaction } from "./reactions.js";
 import { installSocial } from "./social.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 
@@ -641,8 +643,9 @@ export class Room {
         }
       }
     }
-    const messages = await this.history(room);
-    if (messages.length) server.send(JSON.stringify({ t: "history", messages }));
+    const actor = reactionActor({ id });
+    const messages = (await this.history(room)).map((msg) => publicMessage(msg, actor));
+    server.send(JSON.stringify({ t: "history", messages }));
     server.send(JSON.stringify({ t: "state", players: this.players(room).filter((p) => p.id !== id) }));
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -697,7 +700,7 @@ export class Room {
     const room = roomOf(p);
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
-    const type = m.t === "pos" ? "pos" : m.t === "chat" || m.t === "dm" ? "chat" : m.t === "sit" ? "sit" : m.t === "github-start" ? "github" : SOCIAL.includes(m.t) ? "social" : "other";
+    const type = m.t === "pos" ? "pos" : m.t === "chat" || m.t === "dm" ? "chat" : m.t === "react" ? "react" : m.t === "sit" ? "sit" : m.t === "github-start" ? "github" : SOCIAL.includes(m.t) ? "social" : "other";
     // the seat the room really has for this player, tagged with the request it answers
     const seatReply = () => ws.send(JSON.stringify({ t: "seat", id: p.id, seat: p.seat ?? -1, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
     if (!this.allowed(p, type)) {
@@ -861,10 +864,36 @@ export class Room {
       if (s.repeats > REPEAT_LIMIT) return this.strike(ws, p.ip);
       s.lastText = text;
       s.lastAt = now;
-      const msg = { id: p.id, name: p.name, text, at: now, ...(p.color && { color: p.color }), ...(p.admin && { admin: true }), ...(p.prs > 0 && { prs: p.prs }), ...(p.acct != null && { n: p.acct }) };
+      const mid = crypto.randomUUID().slice(0, 8);
+      const msg = { mid, id: p.id, name: p.name, text, at: now, ...(p.color && { color: p.color }), ...(p.admin && { admin: true }), ...(p.prs > 0 && { prs: p.prs }), ...(p.acct != null && { n: p.acct }) };
       say({ t: "chat", ...msg });
       this.stat("chat", p);
       await this.saveHistory([...(await this.history(room)), msg], room);
+    } else if (m.t === "react") {
+      if (!isMessageId(m.mid) || !isReactionEmoji(m.emoji)) return;
+      const now = Date.now();
+      const s = this.spamOf(p.ip, now);
+      if (s.mutedUntil > now) return this.tellMuted(ws, s.mutedUntil);
+      const actor = reactionActor(p);
+      if (!actor) return;
+      const list = await this.history(room);
+      const idx = list.findIndex((c) => c.mid === m.mid);
+      if (idx < 0) return;
+      const res = toggleReaction(list[idx], m.emoji, actor);
+      if (!res.changed) return;
+      list[idx] = res.msg;
+      await this.saveHistory(list, room);
+      const reactions = res.reactions || {};
+      const mine = res.mine || [];
+      const pub = JSON.stringify({ t: "react", mid: m.mid, reactions });
+      const own = JSON.stringify({ t: "react", mid: m.mid, reactions, mine });
+      const dead = [];
+      for (const w of this.openSockets()) {
+        const q = w.deserializeAttachment();
+        if (!q || roomOf(q) !== room) continue;
+        try { w.send(reactionActor(q) === actor ? own : pub); } catch { dead.push(w); }
+      }
+      for (const w of dead) this.leave(w, 1000, "send failed");
     }
   }
 
@@ -978,8 +1007,30 @@ export class Room {
       this.broadcast({ t: "acct", id: p.id, n: now }, null, roomOf(p));
       if (was >= 0) await this.presence(was, false);
     }
-    if (account) await this.accountAttached(ws, account, now !== was);
-    else if (was >= 0) ws.send(JSON.stringify({ t: "account", n: -1 }));
+    if (account) {
+      await this.accountAttached(ws, account, now !== was);
+      const cur = ws.deserializeAttachment();
+      if (!cur || cur.left || cur.acct !== account.n) return p.prs;
+      const actor = reactionActor(cur);
+      const mine = {};
+      for (const msg of await this.history(roomOf(cur))) {
+        const own = reactionMine(msg.rx, actor);
+        if (msg.mid && own) mine[msg.mid] = own;
+      }
+      if (now !== was || Object.keys(mine).length) try { ws.send(JSON.stringify({ t: "react-mine", mine })); } catch {}
+    } else if (was >= 0) {
+      ws.send(JSON.stringify({ t: "account", n: -1 }));
+      const cur = ws.deserializeAttachment();
+      if (cur && !cur.left) {
+        const actor = reactionActor(cur);
+        const mine = {};
+        for (const msg of await this.history(roomOf(cur))) {
+          const own = reactionMine(msg.rx, actor);
+          if (msg.mid && own) mine[msg.mid] = own;
+        }
+        try { ws.send(JSON.stringify({ t: "react-mine", mine })); } catch {}
+      }
+    }
     return p.prs;
   }
   // { login: merged pull requests }, from storage; read again from GitHub in the background when it gets old
