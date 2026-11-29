@@ -131,7 +131,6 @@ const NOTES_PAGE = 30;
 const NOTE_EDIT_EVERY_MS = 5_000;
 const NOTE_COLORS = ["cream", "yellow", "pink", "blue", "green", "lilac"];
 const REPLY_BYTES = 4_000;
-const REPLY_ID = /^r:\d{15}-[a-z0-9]{6}$/;
 const SEARCH_SCAN_BATCH = 100;
 const SEARCH_SCAN_ROUNDS = 50; // bounded scan per paged author-search request (up to 5,000 entries)
 // the capybara: fed, it sits for a while, and then walks a little before it can be fed again
@@ -151,7 +150,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], sit: [20, 6], like: [30, 0.5], reply: [6, 0.2], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
+const RATES = { pos: [30, 20], chat: [8, 1], sit: [20, 6], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -333,6 +332,7 @@ export class Room {
       const top = url.searchParams.get("sort") === "top";
       const given = url.searchParams.get("after") || "";
       const author = cleanAuthorQuery(url.searchParams.get("author"));
+      if (author && !this.allowed({ ip }, "wallSearch")) return json({ error: "slow down" }, 429);
       const cursor = NOTE_ID.test(given) || (top && /^top:\d{6}:note:\d{15}-[a-z0-9]{6}$/.test(given)) ? given : null;
       const owner = await ownerOf(req.headers.get("X-Wall-Key"));
       const { page, next } = top ? await this.topNotes(cursor, author) : await this.newNotes(cursor, author);
@@ -346,21 +346,25 @@ export class Room {
     if (req.method === "GET" && repliesMatch) {
       const noteId = repliesMatch[1];
       const owner = await ownerOf(req.headers.get("X-Wall-Key"));
-      const [note, list] = await Promise.all([
+      const [note, list, likedMap] = await Promise.all([
         this.state.storage.get(noteId),
         this.state.storage.list({ prefix: "reply:" + noteId + ":" }),
+        owner ? this.state.storage.get("likes:" + noteId) : null,
       ]);
       if (!note) return json({ error: "this note is gone" }, 404);
       const prefixLen = ("reply:" + noteId + ":").length;
       const replies = [...list].map(([k, r]) => shownReply(k.slice(prefixLen), r, owner));
-      return json({ note: shown(noteId, note, owner), replies });
+      const liked = !!(owner && note.likes > 0 && likedMap?.[owner.slice(0, 16)]);
+      return json({ note: { ...shown(noteId, note, owner), ...(liked && { liked: true }) }, replies });
     }
     if (req.method === "POST" && repliesMatch) {
       const noteId = repliesMatch[1];
       const bytes = req.headers.get("Content-Length");
-      if (!bytes || !(Number(bytes) <= REPLY_BYTES)) return json({ error: "reply too long" }, 413);
+      if (!bytes || !(Number(bytes) > 0 && Number(bytes) <= REPLY_BYTES)) return json({ error: "reply too long" }, 413);
+      const rawBody = await req.text();
+      if (rawBody.length > REPLY_BYTES) return json({ error: "reply too long" }, 413);
       let m;
-      try { m = JSON.parse(await req.text()); } catch { return json({ error: "bad request" }, 400); }
+      try { m = JSON.parse(rawBody); } catch { return json({ error: "bad request" }, 400); }
       const raw = cleanReply(m?.text);
       if (!raw) return json({ error: "write something first" }, 400);
       if (hasLink(raw)) return json({ error: "links are not allowed on the wall" }, 400);

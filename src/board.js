@@ -105,7 +105,11 @@ const ago = (at) => {
   return new Date(at).toLocaleDateString();
 };
 const newestFirst = (a, b) => (a.id < b.id ? 1 : -1);
-const cleanQuery = (s) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 16);
+const cleanQuery = (s) => String(s ?? "")
+  .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+  .replace(/\s+/g, " ")
+  .trim()
+  .slice(0, 16);
 const matchesAuthor = (n, q) => !q || String(n?.name || "").toLowerCase().includes(q.toLowerCase());
 
 // The "wall key": a random secret kept in this browser. The server stores its hash with each note you
@@ -139,6 +143,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
   let replyRound = 0;
   const shownReplies = new Set();
   const bufferedReplies = new Map(); // id -> reply received over WS while GET /replies is in flight
+  const deletedReplies = new Set(); // ids removed via WS while GET /replies is loading
   const myReplyIds = new Set();
   const pendingSelfReplies = []; // tracks in-flight POST /replies so WS broadcast never pops in for your own reply
   const myNoteIds = new Set();
@@ -160,7 +165,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
       myNoteIds.add(n.id);
       if (myNoteIds.size > 200) myNoteIds.delete(myNoteIds.values().next().value);
       saveMineIds();
-    } else if (strict && n.mine === false && myNoteIds.delete(n.id)) {
+    } else if (strict && !n.mine && myNoteIds.delete(n.id)) {
       saveMineIds();
     }
   }
@@ -244,6 +249,19 @@ export function setupWall({ getName, getGender, isAdmin }) {
   toastsEl.setAttribute("aria-live", "polite");
   document.body.append(root, toastsEl);
 
+  const topOverlayVisible = () => !!document.querySelector("#enter:not([hidden]), #admin-login:not([hidden]), #github-login:not([hidden])");
+  function positionToasts() {
+    const inv = document.getElementById("invites");
+    const rect = inv && inv.children.length ? inv.getBoundingClientRect() : null;
+    toastsEl.style.top = (rect && rect.height > 0 ? Math.max(20, Math.round(rect.bottom + 8)) : 20) + "px";
+  }
+  const invitesEl = document.getElementById("invites");
+  if (invitesEl) {
+    new MutationObserver(() => {
+      if (toastEls.size) positionToasts();
+    }).observe(invitesEl, { childList: true, subtree: true, attributes: true });
+  }
+
   const toastEls = new Map(); // replyId -> { el, noteId, timer, remaining, started }
   function dismissToast(replyId) {
     const entry = toastEls.get(replyId);
@@ -259,12 +277,13 @@ export function setupWall({ getName, getGender, isAdmin }) {
     }
   }
   function pushReplyToast(noteId, reply) {
-    if (!reply?.id || toastEls.has(reply.id)) return;
+    if (!reply?.id || toastEls.has(reply.id) || topOverlayVisible()) return;
     while (toastEls.size >= 3) {
       const oldest = toastEls.keys().next().value;
       if (!oldest) break;
       dismissToast(oldest);
     }
+    positionToasts();
     const n = notes.get(noteId) || previewNotes.get(noteId);
     const toast = $("div", "wall-toast glass");
     const top = $("div", "wt-top");
@@ -303,7 +322,9 @@ export function setupWall({ getName, getGender, isAdmin }) {
       if (toastEls.has(reply.id)) schedule(entry.remaining);
     });
     toast.addEventListener("click", () => {
+      if (topOverlayVisible()) return;
       dismissToast(reply.id);
+      for (const el of document.querySelectorAll(".social-card:not([hidden])")) el.hidden = true;
       zoom.hidden = true;
       confirm.hidden = true;
       if (!compose.hidden) closeCompose();
@@ -568,6 +589,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
     const headTime = repliesBox.querySelector(".r-head time");
     if (!n) {
       repliesBox.dataset.color = "cream";
+      headWho.hidden = true;
       headWho.className = "who";
       headWho.textContent = "";
       headTime.textContent = "";
@@ -578,6 +600,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
       return;
     }
     repliesBox.dataset.color = n.color || "cream";
+    headWho.hidden = false;
     headWho.className = "who " + (n.gender === "female" ? "female" : "male");
     headWho.textContent = n.name;
     headTime.textContent = ago(n.at) + (n.edited ? " · edited" : "");
@@ -595,6 +618,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
     const roundNow = ++replyRound;
     shownReplies.clear();
     bufferedReplies.clear();
+    deletedReplies.clear();
 
     paintReplyHeader(noteId, n);
 
@@ -614,20 +638,22 @@ export function setupWall({ getName, getGender, isAdmin }) {
       if (!r.ok) throw new Error(body.error || "could not load replies");
       repliesList.replaceChildren();
       shownReplies.clear();
+      let skipped = 0;
       for (const rep of body.replies || []) {
+        if (deletedReplies.has(rep.id)) { skipped++; continue; }
         if (shownReplies.has(rep.id)) continue;
         shownReplies.add(rep.id);
         repliesList.append(renderReplyItem(noteId, rep));
       }
       for (const rep of bufferedReplies.values()) {
-        if (shownReplies.has(rep.id)) continue;
+        if (deletedReplies.has(rep.id) || shownReplies.has(rep.id)) continue;
         shownReplies.add(rep.id);
         repliesList.append(renderReplyItem(noteId, rep));
       }
       bufferedReplies.clear();
       if (body.note) {
         syncMine(body.note, { strict: true });
-        const count = Math.max(body.note.replies | 0, shownReplies.size);
+        const count = Math.max((body.note.replies | 0) - skipped, shownReplies.size);
         const updated = { ...body.note, replies: count };
         if (notes.has(noteId)) notes.set(noteId, { ...notes.get(noteId), ...updated });
         previewNotes.set(noteId, { ...(previewNotes.get(noteId) || {}), ...updated });
@@ -648,6 +674,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
     replyRound++;
     shownReplies.clear();
     bufferedReplies.clear();
+    deletedReplies.clear();
     repliesOver.hidden = true;
     replyForm.classList.remove("busy");
     replyErr.textContent = "";
@@ -684,7 +711,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
     replyForm.classList.add("busy");
     const selfPending = {
       noteId,
-      name: String(getName() || "").replace(/\s+/g, " ").trim().slice(0, 16) || "nobody",
+      name: String(getName() || "").replace(/\s+/g, " ").trim().slice(0, 16) || "trainer",
       text,
       at: Date.now(),
       done: false,
@@ -775,6 +802,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
     }
     paintReply(noteId);
     if (activeReplyNoteId === noteId && !repliesOver.hidden) {
+      deletedReplies.add(replyId);
       bufferedReplies.delete(replyId);
       shownReplies.delete(replyId);
       repliesList.querySelector(`[data-reply-id="${replyId}"]`)?.remove();

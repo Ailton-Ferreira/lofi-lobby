@@ -152,5 +152,61 @@ test("shownEntry strips owner hash and scopes mine and open properly", () => {
   });
   const legacy = { name: "Old", gender: "male", text: "legacy", at: 10 };
   assert.equal(shownEntry("note:1", legacy, null, { includeOpen: true }).open, true);
+  assert.equal("open" in shownEntry("note:1", owned, "hash-lia", { includeOpen: true }), false);
   assert.equal("open" in shownEntry("r:2", legacy, null), false);
+  assert.equal(shownEntry("note:x", null, "hash-lia"), null);
+});
+
+test("pageNewNotes paginates unfiltered notes and handles rounds exhaustion", async () => {
+  const store = mockStore([
+    ["note:04", { name: "A", text: "4" }],
+    ["note:03", { name: "B", text: "3" }],
+    ["note:02", { name: "C", text: "2" }],
+    ["note:01", { name: "D", text: "1" }],
+  ]);
+  const p1 = await pageNewNotes(store.list, { limit: 2, batch: 2 });
+  assert.deepEqual(p1.page.map(([id]) => id), ["note:04", "note:03"]);
+  assert.equal(p1.next, "note:03");
+
+  // Rounds exhausted with zero matches returns null cursor
+  const none = await pageNewNotes(store.list, { author: "missing", limit: 2, batch: 2, rounds: 1 });
+  assert.deepEqual(none, { page: [], next: null });
+
+  // Rounds exhausted after partial page returns scan cursor so client can continue
+  const partial = await pageNewNotes(store.list, { author: "a", limit: 3, batch: 1, rounds: 1 });
+  assert.deepEqual(partial.page.map(([id]) => id), ["note:04"]);
+  assert.equal(partial.next, "note:04");
+});
+
+test("pageTopNotes handles unfiltered notes, orphaned top keys, partial spillover, and mid-top round cap", async () => {
+  const store = mockStore([
+    ["note:05", { name: "A", text: "top liked", likes: 4 }],
+    ["top:000004:note:05", 1],
+    ["top:000003:note:99", 1], // orphaned top index without note record
+    ["note:04", { name: "B", text: "liked", likes: 2 }],
+    ["top:000002:note:04", 1],
+    ["note:03", { name: "C", text: "unliked 3", likes: 0 }],
+    ["note:01", { name: "D", text: "unliked 1", likes: 0 }],
+  ]);
+
+  // Mid-top round cap (1 batch of 1): non-empty page returns topScan cursor; 0 matches returns null
+  const midTop = await pageTopNotes(store.list, store.get, { author: "a", limit: 2, batch: 1, rounds: 1, afterAll: "note:999" });
+  assert.deepEqual(midTop.page.map(([id]) => id), ["note:05"]);
+  assert.equal(midTop.next, "top:000004:note:05");
+
+  const emptyMidTop = await pageTopNotes(store.list, store.get, { author: "none", limit: 2, batch: 1, rounds: 1, afterAll: "note:999" });
+  assert.deepEqual(emptyMidTop, { page: [], next: null });
+
+  // Round exhaustion before finding any top match with no more entries returns null
+  const emptyTop = await pageTopNotes(store.list, store.get, { cursor: "top:000002:note:04", author: "none", limit: 2, batch: 1, rounds: 1, afterAll: "note:999" });
+  assert.equal(emptyTop.next, "note:999");
+
+  // Unfiltered partial top: page spills smoothly into unliked note: records and keeps paginating
+  const p1 = await pageTopNotes(store.list, store.get, { limit: 3, batch: 10, afterAll: "note:999" });
+  assert.deepEqual(p1.page.map(([id]) => id), ["note:05", "note:04", "note:03"]);
+  assert.equal(p1.next, "note:03");
+
+  const p2 = await pageTopNotes(store.list, store.get, { cursor: p1.next, limit: 3, batch: 10, afterAll: "note:999" });
+  assert.deepEqual(p2.page.map(([id]) => id), ["note:01"]);
+  assert.equal(p2.next, null);
 });
