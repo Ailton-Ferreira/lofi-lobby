@@ -7,6 +7,10 @@ import { PICKS, RPS_NEAR, RPS_FAR } from "./rps-rules.js";
 
 const HAND = { rock: "✊", paper: "✋", scissors: "✌️" };
 const KEYS = { 1: "rock", 2: "paper", 3: "scissors" };
+// The room drops a message past its limit without a word (the "other" budget, shared by one network:
+// two players on the same Wi-Fi spend it together). So what is pressed waits for the room's answer, and
+// can be pressed again when none comes in this long.
+const RETRY_MS = 1500;
 const svg = (d) =>
   `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 // a fist with a spark: "let's play"
@@ -71,7 +75,12 @@ export function createRps(game) {
     const answer = (action, label, cls, text) => {
       const b = $("button", { className: "ico " + cls, type: "button", textContent: text, title: label });
       b.setAttribute("aria-label", label);
-      b.addEventListener("click", () => (send(action, { id: m.from }), card.remove()));
+      // the room's answer takes the card away ("start" or "gone"); without one it comes back
+      b.addEventListener("click", () => {
+        if (!send(action, { id: m.from })) return;
+        card.hidden = true;
+        setTimeout(() => (card.hidden = false), RETRY_MS);
+      });
       return b;
     };
     card.append(answer("accept", "play", "main", "✓"), answer("decline", "no, thanks", "danger", "✕"));
@@ -103,13 +112,14 @@ export function createRps(game) {
     if (!match.over) {
       const hands = $("div", { className: "hands" });
       PICKS.forEach((pick, i) => {
-        const b = $("button", { type: "button", className: "hand" + (match.mine === pick ? " on" : ""), disabled: !!match.mine },
+        const chosen = match.mine || match.sending;
+        const b = $("button", { type: "button", className: "hand" + (chosen === pick ? " on" : ""), disabled: !!chosen },
           $("span", { textContent: HAND[pick] }), $("small", { textContent: game.touch ? pick : `${i + 1} ${pick}` }));
         b.setAttribute("aria-label", pick);
         b.addEventListener("click", () => (b.blur(), pickHand(pick)));
         hands.append(b);
       });
-      const status = match.mine ? (match.theyPicked ? "…" : "waiting for their pick") : match.theyPicked ? "they picked: your turn" : "pick one";
+      const status = match.sending && !match.mine ? "…" : match.mine ? (match.theyPicked ? "…" : "waiting for their pick") : match.theyPicked ? "they picked: your turn" : "pick one";
       parts.push(hands, $("p", { className: "status", textContent: status }), $("p", { className: "time" }));
     } else {
       parts.push($("p", { className: "status", textContent: match.lastLine || "" }));
@@ -118,7 +128,11 @@ export function createRps(game) {
         row.append($("small", { textContent: "best of 3?" }), button("yes", "main", () => send("best-of-3-yes")), button("no", "", () => (send("cancel"), end())));
       } else if (match.canOffer && !match.offered) {
         // asked once; the room's answer ("offered") changes the panel
-        row.append(button("best of 3?", "main", (b) => send("best-of-3") && (b.disabled = true)));
+        row.append(button("best of 3?", "main", (b) => {
+          if (!send("best-of-3")) return;
+          b.disabled = true;
+          setTimeout(() => (b.disabled = false), RETRY_MS);
+        }));
       } else if (match.offered) row.append($("small", { textContent: "asked for a best of 3…" }));
       if (row.childElementCount) parts.push(row, $("p", { className: "time" }));
     }
@@ -130,12 +144,19 @@ export function createRps(game) {
     b.addEventListener("click", () => (b.blur(), fn(b)));
     return b;
   };
+  // the pick is yours once the room says so ("picked"); until then the hands wait, and come back if
+  // the room never got it
   function pickHand(pick) {
-    if (!match || match.waiting || match.over || match.mine) return;
-    if (send("throw", { pick })) {
-      match.mine = pick;
+    if (!match || match.waiting || match.over || match.mine || match.sending) return;
+    if (!send("throw", { pick })) return;
+    const m = match;
+    m.sending = pick;
+    draw();
+    setTimeout(() => {
+      if (match !== m || m.mine || m.sending !== pick) return;
+      m.sending = null;
       draw();
-    }
+    }, RETRY_MS);
   }
 
   // the countdown; at 0 the room is asked to check (it trusts its own clock, not ours)
@@ -220,7 +241,7 @@ export function createRps(game) {
           : m.winner === me ? `${HAND[mine]} beats ${HAND[theirs]}: you win${m.over ? "!" : " the round"}`
           : `${HAND[theirs]} beats ${HAND[mine]}: ${nameOf(m.vs)} wins${m.over ? "" : " the round"}`;
         game.say(line);
-        Object.assign(match, { best: m.best, round: m.round, wins: m.wins, until: m.until, mine: null, theyPicked: false, over: m.over, winner: m.winner, canOffer: m.canOffer, lastLine: line });
+        Object.assign(match, { best: m.best, round: m.round, wins: m.wins, until: m.until, mine: null, sending: null, theyPicked: false, over: m.over, winner: m.winner, canOffer: m.canOffer, lastLine: line });
         if (m.over && !m.canOffer && m.best === 3) {
           // a best of 3 is over: the panel shows the result a moment, then goes
           setTimeout(() => match?.over && match.best === 3 && end(), 4000);
@@ -255,7 +276,7 @@ export function createRps(game) {
 
   // 1, 2, 3: rock, paper, scissors, while a round waits for your pick
   addEventListener("keydown", (e) => {
-    if (!match || match.waiting || match.over || match.mine || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!match || match.waiting || match.over || match.mine || match.sending || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (!KEYS[e.key] || !game.canUseKeys()) return;
     e.preventDefault();
     pickHand(KEYS[e.key]);
