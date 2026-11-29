@@ -3,6 +3,8 @@ import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
+import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
+import { createQualityPanel } from "./quality-ui.js";
 import { createBoard, setupWall } from "./board.js";
 import { createStones } from "./stones.js";
 import { addSitFrames, sitFramePos } from "./ground-sit.js";
@@ -1064,6 +1066,7 @@ const SHADOW_STEP = 0.25; // about one texel of a lamp's 512 shadow map, a few u
 const drawnMovers = new Map(); // object -> { x, y, z, look, px, py, pz }: where its shadow was drawn, and last frame's spot
 const _lampAt = new THREE.Vector3();
 function updateLampShadows(movers) {
+  if (!quality.shadows) return;
   // where a shadow must change this frame: where it was drawn and where it goes (one that left, only the old)
   const changed = [];
   const seen = new Set();
@@ -1396,8 +1399,8 @@ splashMesh.visible = false;
 splashMesh.renderOrder = 10; // after the water and its light patches
 scene.add(splashMesh);
 function splash(x, y, z, water) {
-  const i = splashNext;
-  splashNext = (splashNext + 1) % SPLASH;
+  const i = splashNext % splashActive; // low graphics draws only the first splashActive
+  splashNext = (i + 1) % splashActive;
   splashPos[i * 3] = x;
   splashPos[i * 3 + 1] = y + 0.05;
   splashPos[i * 3 + 2] = z;
@@ -1443,9 +1446,10 @@ function prepareWet() {
 const WET_SHINE = new THREE.Color("#8a96aa");
 function applyWet() {
   const k = 1 - 0.18 * rainAmount;
+  const shine = (quality?.lights ?? true) ? rainAmount : 0;
   for (const { m, base } of wetMaterials) {
     m.color.copy(base).multiplyScalar(k);
-    m.specular.copy(WET_SHINE).multiplyScalar(rainAmount);
+    m.specular.copy(WET_SHINE).multiplyScalar(shine);
   }
 }
 
@@ -1458,7 +1462,7 @@ function updateRain(dt) {
     applyLook(currentLook);
     applyWet();
   }
-  if (isRaining) prepareWet();
+  if (isRaining && quality.lights) prepareWet();
   rainMesh.visible = splashMesh.visible = rainAmount > 0;
   if (!rainMesh.visible) return;
   rainUniforms.uOpacity.value = 0.45 * rainAmount;
@@ -1466,7 +1470,7 @@ function updateRain(dt) {
   surfaceBudget = 40;
   const { radius, height, fall, wind } = RAIN;
   const top = pos.y + height;
-  for (let i = 0; i < RAIN.count; i++) {
+  for (let i = 0; i < rainActive; i++) {
     const j = i * 3;
     const v = fall * rainSpeed[i];
     let x = rainDrops[j] + wind * dt;
@@ -1588,7 +1592,7 @@ function placeFireflies() {
   firefliesPlaced = true;
 }
 function updateFireflies() {
-  const opacity = THREE.MathUtils.clamp(1 - dayAmount * 2, 0, 1) * (1 - rainAmount);
+  const opacity = quality.ambient ? THREE.MathUtils.clamp(1 - dayAmount * 2, 0, 1) * (1 - rainAmount) : 0;
   fireflyMesh.visible = firefliesPlaced && opacity > 0.01;
   if (!fireflyMesh.visible) return;
   const t = waterUniforms.uTime.value;
@@ -1606,6 +1610,65 @@ function updateFireflies() {
   }
   fireflyGeometry.attributes.position.needsUpdate = true;
 }
+
+// ---- Graphics quality ----
+// Integrated settings panel behind the gauge button (or L to toggle full/low quickly):
+// shadows, lighting effects, rain detail, ambient animations, render resolution and FPS cap
+// (globally or on touch devices). Saved in localStorage; default is "full". Nothing goes to the server.
+const qualityStore = (() => { try { return localStorage; } catch { return null; } })();
+const shadowLights = [sun, ...lampLights.filter((l) => l.castShadow)]; // the fair lamps never cast one
+let quality = loadQuality(qualityStore);
+let rainActive = RAIN.count;
+let splashActive = SPLASH;
+let frameDue = 0; // when the next frame may be drawn (frame cap)
+const qualityBtn = document.querySelector("#quality");
+let qualityPanel = null;
+function applyQuality(init = false) {
+  renderer.shadowMap.enabled = quality.shadows;
+  // three.js rebuilds the lit materials by itself when the number of shadowed lights changes
+  for (const l of shadowLights) l.castShadow = quality.shadows;
+  if (quality.shadows) markLampShadowsStale(); // drawn again once, where everything stands now
+  for (const g of lampGlows) g.visible = quality.lights;
+  if (wetReady) applyWet();
+  renderer.setPixelRatio(quality.renderScale);
+  const prevRain = rainActive;
+  rainActive = scaledCount(RAIN.count, quality.rain);
+  // drops that sat unused while in light rain jump back around the player instead of far behind
+  if (!init) {
+    for (let i = prevRain; i < rainActive; i++) {
+      const j = i * 3;
+      rainDrops[j] = pos.x + (Math.random() * 2 - 1) * RAIN.radius;
+      rainDrops[j + 1] = pos.y + Math.random() * RAIN.height;
+      rainDrops[j + 2] = pos.z + (Math.random() * 2 - 1) * RAIN.radius;
+      rainFloor[i] = -1e3;
+    }
+  }
+  rainGeometry.setDrawRange(0, rainActive * 2); // two points (head, tail) per drop
+  splashActive = scaledCount(SPLASH, quality.rain);
+  splashGeometry.instanceCount = splashActive;
+  frameDue = 0;
+  qualityPanel?.sync();
+}
+function setQuality(next) {
+  quality = next;
+  saveQuality(qualityStore, quality);
+  applyQuality();
+}
+function toggleLowPreset() {
+  const isLow = Object.keys(qualityPreset("low")).every((k) => quality[k] === qualityPreset("low")[k]);
+  setQuality({ ...qualityPreset(isLow ? "full" : "low") });
+}
+qualityPanel = createQualityPanel({
+  button: qualityBtn,
+  getQuality: () => quality,
+  onPreset: (mode) => setQuality({ ...qualityPreset(mode) }),
+  onChange: (patch) => setQuality({ ...quality, ...patch }),
+});
+applyQuality(true);
+addEventListener("keydown", (e) => {
+  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+  if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "l") toggleLowPreset();
+});
 
 let townMeshes = [];
 const waterMeshes = new Set();
@@ -4484,8 +4547,18 @@ function lakeKit() {
     // a lamp post like the town's, lit and dimmed by day and night with the town's
     lamp: (x, z) => {
       const g = createLampPost(x, z);
-      g.children.forEach((c) => (c.isPointLight ? lampLights.push(c) : c.isSprite && lampGlows.push(c)));
-      g.children.forEach((c) => c.isPointLight && (c.shadow.autoUpdate = false));
+      g.children.forEach((c) => {
+        if (c.isPointLight) {
+          c.shadow.autoUpdate = false;
+          c.userData.shadowStale = true;
+          c.castShadow = quality.shadows;
+          lampLights.push(c);
+          shadowLights.push(c);
+        } else if (c.isSprite) {
+          c.visible = quality.lights;
+          lampGlows.push(c);
+        }
+      });
       return g;
     },
   };
@@ -4798,17 +4871,23 @@ if (import.meta.env.DEV) {
 
 function loop() {
   const now = performance.now();
+  // graphics fps limit: at most targetFps frames a second (skipped frames do no work at all)
+  const due = nextFrameDue(now, frameDue, effectiveFps(quality.fpsCap, MOBILE));
+  if (due === null) return void requestAnimationFrame(loop);
+  frameDue = due;
   const dt = Math.min(clock.getDelta(), 0.05);
   countFrame();
   checkSavedPosition();
   savePosition(performance.now());
-  waterUniforms.uTime.value += dt;
-  // candles: the light and the flames waver a little
-  const waver = 0.85 + 0.15 * Math.sin(waterUniforms.uTime.value * 9) * Math.sin(waterUniforms.uTime.value * 5.3);
-  benchGlow.intensity = candleLight * waver;
+  if (quality.ambient) waterUniforms.uTime.value += dt;
+  // candles: the light and the flames waver a little (when ambient fx and lighting fx are on)
+  const waver = quality.ambient
+    ? 0.85 + 0.15 * Math.sin(waterUniforms.uTime.value * 9) * Math.sin(waterUniforms.uTime.value * 5.3)
+    : 1;
+  benchGlow.intensity = quality.lights ? candleLight * waver : 0;
   candleFlames.forEach((f, i) => {
     f.visible = candleLight > 0.01;
-    f.scale.y = 1 + 0.25 * Math.sin(waterUniforms.uTime.value * (11 + i * 3) + i);
+    f.scale.y = quality.ambient ? 1 + 0.25 * Math.sin(waterUniforms.uTime.value * (11 + i * 3) + i) : 1;
   });
   updateTimeOfDay(dt);
   updateRain(dt);
@@ -4894,9 +4973,9 @@ function loop() {
   camera.position.set(pos.x + slide.x, pos.y + 38, pos.z + 42 + slide.z);
   camera.lookAt(pos.x + slide.x, pos.y + 1, pos.z + slide.z);
   updateCapy();
-  owl.update(performance.now(), pos);
+  if (quality.ambient) owl.update(performance.now(), pos);
   owl.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
-  if (sceneId !== HOME) lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1));
+  if (sceneId !== HOME) lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   updatePortalHint();
   updateFishing();
   updateCats();
