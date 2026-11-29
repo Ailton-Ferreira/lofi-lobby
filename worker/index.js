@@ -8,6 +8,7 @@
 //                     { t: "capy" }   (feed the capybara)
 //                     { t: "stone", pts: [[x, z], ...] }   (a stone skipped on the pond: where it touched the water, 1 to 6)
 //                     { t: "ground", on }   (sit on the ground, or get up)
+//                     { t: "emote", e }   (an emote over your head: e is its number in src/emote-list.js)
 //                     { t: "fish", on, x, z }   (your fishing line is out, the bobber at x, z; or back in)
 //                     { t: "cat", id }   (feed one of the town cats)
 //                     { t: "github-start" }   (log in with GitHub: ask for a code to type at github.com/login/device)
@@ -27,6 +28,7 @@
 //                     { t: "gender", id, gender, cap } | { t: "radio", command } | { t: "error", msg }
 //                     { t: "stone", id, pts }   (that player skipped a stone; the clients animate it)
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
+//                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
 //                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
 //                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
@@ -145,7 +147,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], sit: [20, 6], like: [30, 0.5], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
+const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], like: [30, 0.5], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -177,6 +179,7 @@ function safeClose(ws, code = 1000, reason = "") {
 
 import { badName, cleanChat, hasLink, normalize } from "./moderation.js";
 import { HOME, ROOMS, roomOfPath } from "./rooms.js";
+import { emoteIndex } from "../src/emote-list.js";
 import { renamedNotes, wallName } from "./notes.js";
 import { installSocial } from "./social.js";
 import { Accounts, primaryEmail } from "./accounts.js";
@@ -697,7 +700,7 @@ export class Room {
     const room = roomOf(p);
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
-    const type = m.t === "pos" ? "pos" : m.t === "chat" || m.t === "dm" ? "chat" : m.t === "sit" ? "sit" : m.t === "github-start" ? "github" : SOCIAL.includes(m.t) ? "social" : "other";
+    const type = m.t === "pos" ? "pos" : m.t === "chat" || m.t === "dm" ? "chat" : m.t === "sit" ? "sit" : m.t === "emote" ? "emote" : m.t === "github-start" ? "github" : SOCIAL.includes(m.t) ? "social" : "other";
     // the seat the room really has for this player, tagged with the request it answers
     const seatReply = () => ws.send(JSON.stringify({ t: "seat", id: p.id, seat: p.seat ?? -1, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
     if (!this.allowed(p, type)) {
@@ -784,6 +787,11 @@ export class Room {
       const pts = m.pts.map((q) => (Array.isArray(q) && q.length === 2 ? q.map(number) : null));
       if (pts.some((q) => !q)) return;
       say({ t: "stone", id: p.id, pts }, ws);
+    } else if (m.t === "emote") {
+      // only relayed to the scene (nothing kept): one of the emotes, by its number
+      const e = emoteIndex(m.e);
+      if (e < 0) return;
+      say({ t: "emote", id: p.id, e }, ws);
     } else if (m.t === "ground") {
       // kept on the player, so whoever joins later sees them sitting there
       p.ground = m.on === true;

@@ -38,6 +38,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | @ in the chat | mention someone in the room (Tab or Enter picks the name); everyone reads it, but it is highlighted for them |
 | G | switch trainer |
 | T by the pond | skip a stone on the water (everyone sees it) |
+| 1 – 6, or the smiley button | pop an emote over your head: love, wow, huh?, vibing, sleepy, yay (everyone in the scene sees it) |
 | C, or the sitting button | sit on the ground, facing the way you stand (any move gets you up) |
 | N or the day/night button | switch between night, day and automatic day/night cycle for you |
 | R or the rain button | turn the rain on or off for you (greyer sky by day) |
@@ -95,6 +96,7 @@ src/
   cat-debug.js      dev-only cat & NavGrid debug module (stripped from production builds)
   cycle-debug.js    dev-only cycle debug module (stripped from production builds)
   radio.js          YouTube player (off screen) synced by the clock or by the room's radio command
+  emotes.js         emotes over the head and their picker (the pictures: emote-list.js, pure, tested)
   social.js         account, profile and medals, friends list, private chat tabs
   scenes.js         the scenes (= rooms) and their portals
   lake.js           the lake scene, built from the town's pieces
