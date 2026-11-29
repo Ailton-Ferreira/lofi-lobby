@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { connectRadioToServer, receiveCommand } from "./radio.js";
+import { connectRadioToServer, receiveCommand, isMuted } from "./radio.js";
 import { setupSocial } from "./social.js";
 import { createBoard, setupWall } from "./board.js";
 import { createStones } from "./stones.js";
@@ -4026,10 +4026,61 @@ function updateBubbles() {
   }
 }
 
+const BASE_TITLE = document.title;
+let unreadMentions = 0;
+let mentionAudio = null;
+function unlockMentionAudio() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    mentionAudio ??= new AudioCtx();
+    if (mentionAudio.state === "suspended") mentionAudio.resume().catch(() => {});
+  } catch {}
+}
+addEventListener("pointerdown", unlockMentionAudio, { once: true });
+addEventListener("keydown", unlockMentionAudio, { once: true });
+function playMentionPing() {
+  if (isMuted() || !mentionAudio) return;
+  try {
+    if (mentionAudio.state === "suspended") mentionAudio.resume().catch(() => {});
+    if (mentionAudio.state !== "running") return;
+    const t = mentionAudio.currentTime;
+    const playNote = (freq, start, dur) => {
+      const o = mentionAudio.createOscillator();
+      const g = mentionAudio.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(freq, start);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(0.06, start + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      o.connect(g).connect(mentionAudio.destination);
+      o.start(start);
+      o.stop(start + dur + 0.02);
+    };
+    playNote(587.33, t, 0.14);
+    playNote(880, t + 0.08, 0.2);
+  } catch {}
+}
+function notifyMention() {
+  if (!document.hidden && document.hasFocus()) return;
+  unreadMentions++;
+  document.title = `(${unreadMentions}) ${document.title.replace(/^\(\d+\)\s*/, "")}`;
+  playMentionPing();
+}
+function clearMentionTitle() {
+  if (!unreadMentions) return;
+  unreadMentions = 0;
+  document.title = document.title.replace(/^\(\d+\)\s*/, "");
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) clearMentionTitle(); });
+addEventListener("focus", clearMentionTitle);
+
 function receiveChat(id, name, text, admin, color, prs, n) {
   addToHistory(name, text, id, admin, color, prs, n);
   const owner = id === myId || id === "me" ? sprite : others.get(id)?.mesh;
-  if (owner) showBubble(owner, text, owner !== sprite && mentionsMe(mentionParts(text)));
+  const mentioned = id !== myId && id !== "me" && mentionsMe(mentionParts(text));
+  if (owner) showBubble(owner, text, mentioned);
+  if (mentioned) notifyMention();
 }
 
 // tapping send must not steal focus from the box (it would close the phone keyboard)
@@ -4622,6 +4673,7 @@ const fishing = createFishing({
   camera,
   shape: (d) => bodyShape(sprite.material.map, CHARACTER.cfg, d),
   onChange: (target) => sendFish(target),
+  titlePrefix: () => (unreadMentions > 0 ? `(${unreadMentions}) ` : ""),
 });
 // tells the room your line is out (where the bobber is) or back in, so the others see it; the
 // timer stays yours. A function declaration: createFishing above may call it while it starts
