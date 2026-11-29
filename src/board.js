@@ -250,16 +250,17 @@ export function setupWall({ getName, getGender, isAdmin }) {
   document.body.append(root, toastsEl);
 
   const topOverlayVisible = () => !!document.querySelector("#enter:not([hidden]), #admin-login:not([hidden]), #github-login:not([hidden])");
+  let observedInvites = false;
   function positionToasts() {
     const inv = document.getElementById("invites");
+    if (inv && !observedInvites) {
+      observedInvites = true;
+      new MutationObserver(() => {
+        if (toastEls.size) positionToasts();
+      }).observe(inv, { childList: true, subtree: true, attributes: true });
+    }
     const rect = inv && inv.children.length ? inv.getBoundingClientRect() : null;
     toastsEl.style.top = (rect && rect.height > 0 ? Math.max(20, Math.round(rect.bottom + 8)) : 20) + "px";
-  }
-  const invitesEl = document.getElementById("invites");
-  if (invitesEl) {
-    new MutationObserver(() => {
-      if (toastEls.size) positionToasts();
-    }).observe(invitesEl, { childList: true, subtree: true, attributes: true });
   }
 
   const toastEls = new Map(); // replyId -> { el, noteId, timer, remaining, started }
@@ -324,7 +325,11 @@ export function setupWall({ getName, getGender, isAdmin }) {
     toast.addEventListener("click", () => {
       if (topOverlayVisible()) return;
       dismissToast(reply.id);
-      for (const el of document.querySelectorAll(".social-card:not([hidden])")) el.hidden = true;
+      for (const el of document.querySelectorAll(".social-card:not([hidden])")) {
+        const closeBtn = el.querySelector(".close");
+        if (closeBtn) closeBtn.click();
+        else el.hidden = true;
+      }
       zoom.hidden = true;
       confirm.hidden = true;
       if (!compose.hidden) closeCompose();
@@ -876,14 +881,15 @@ export function setupWall({ getName, getGender, isAdmin }) {
     [...notes.values()].sort(inOrder).forEach((n) => place(n, "append"));
     status();
   }
+  let loadErr = "";
   function status() {
-    elEmpty.textContent = authorQuery ? `no notes found for "${authorQuery}"` : "the wall is empty. be the first.";
+    elEmpty.textContent = loadErr || (authorQuery ? `no notes found for "${authorQuery}"` : "the wall is empty. be the first.");
     elEmpty.hidden = notes.size > 0 || loading;
     searchStatus.hidden = !authorQuery;
     if (authorQuery) {
-      searchStatus.textContent = loading && !notes.size ? "searching…" : `${notes.size}${more ? "+" : ""} found`;
+      searchStatus.textContent = loading && !notes.size ? "searching…" : (loadErr && !notes.size ? loadErr : `${notes.size}${more ? "+" : ""} found`);
     }
-    const n = Math.max(total, previewNotes.size);
+    const n = Math.max(total | 0, previewNotes.size);
     elCount.textContent = n ? `${n.toLocaleString()} ${n === 1 ? "note" : "notes"}` : "";
     paintCork([...previewNotes.values()].sort(newestFirst));
   }
@@ -892,6 +898,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
   async function load() {
     if (loading || !more) return;
     loading = true;
+    loadErr = "";
     if (authorQuery) status();
     const mine = round;
     const query = authorQuery;
@@ -901,23 +908,25 @@ export function setupWall({ getName, getGender, isAdmin }) {
       if (query) params.set("author", query);
       if (cursor) params.set("after", cursor);
       const r = await fetch(`/api/notes?${params}`, key ? { headers: { "X-Wall-Key": key } } : {});
-      const body = await r.json();
+      const body = await r.json().catch(() => ({}));
       if (mine !== round) return;
+      if (!r.ok) throw new Error(body.error || "could not load notes");
       cursor = body.next;
       more = !!body.next;
       total = body.total;
       loading = false;
-      for (const n of body.notes) {
+      for (const n of body.notes || []) {
         syncMine(n, { strict: true });
         if (!query) previewNotes.set(n.id, n);
         if (notes.has(n.id)) continue;
         notes.set(n.id, n);
         if (open) place(n, "append");
       }
-    } catch {
+    } catch (x) {
       if (mine !== round) return;
       loading = false;
       more = false;
+      loadErr = x?.message || "could not load notes";
     }
     status();
     // a tall screen can show the whole first page: keep going until the cork is full
