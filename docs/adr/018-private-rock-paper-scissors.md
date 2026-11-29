@@ -57,7 +57,9 @@ to reveal its own pick only after seeing the other one.
 ## Consequences
 
 - One new message type, `rps`, with an `action` (client) or a `kind` (room); documented in
-  `worker/rps.js`. It uses the "other" rate limit.
+  `worker/rps.js`. It uses the "other" rate limit, which one network shares and which drops a message
+  without a word; so the screen waits for the room's answer to a pick, an invite answer or a best of 3,
+  and lets it be pressed again when none comes.
 - The room's storage holds at most one invite out per player, five waiting per player and one match
   per pair, all with a deadline, cleaned on every step and by the alarm.
 - Nothing about a match is in `public(p)`, and a challenge to someone who is playing gets the same
