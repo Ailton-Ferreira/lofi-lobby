@@ -4450,7 +4450,7 @@ function updateLucario(){
   const{x,y,z}=lucario.mesh.position;
   lucarioGroundShadow.visible=lucario.mesh.visible;
   lucarioGroundShadow.position.set(x,y+.002,z);
-  lucarioGroundShadow.material.opacity=lucarioInteraction?.action==="aura"?.22:.35;
+  lucarioGroundShadow.material.opacity = lucarioInteraction?.action === "aura" ? 0.22 : 0.35;
   lucario.mesh.castShadow=true;
   lucario.aura.position.set(x,y+.08,z);
   const show=nearLucario()&&!typing()&&!bubbles.has(lucario.mesh);
