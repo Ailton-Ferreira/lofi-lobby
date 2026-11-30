@@ -1289,7 +1289,15 @@ export class Room {
     const stale = !saved || Date.now() - saved.at > NEWS_FRESH_MS || (saved.v || "") !== (this.env.VERSION?.id || "");
     if (stale && Date.now() - this.ghTriedAt > GH_RETRY_MS) this.state.waitUntil(this.readContributors().catch(() => {}));
     const repo = GH_REPO.test(this.env.GITHUB_REPO || "") ? this.env.GITHUB_REPO : "";
-    return Response.json({ repo, prs: saved?.prs || [], notices: notices || [] }, { headers: { "Cache-Control": "no-store" } });
+    // each author's account in the game, when they have one: their name on the board opens its profile
+    let prs = saved?.prs || [];
+    if (this.accounts.on && prs.length) {
+      try {
+        const numbers = await this.accounts.numbersOf(prs.map((p) => p.login.toLowerCase()));
+        prs = prs.map((p) => (numbers.has(p.login.toLowerCase()) ? { ...p, account: numbers.get(p.login.toLowerCase()) } : p));
+      } catch {}
+    }
+    return Response.json({ repo, prs, notices: notices || [] }, { headers: { "Cache-Control": "no-store" } });
   }
   // GitHub's webhook for the repository (optional: GITHUB_WEBHOOK_SECRET). Only a signed "merged" reads again.
   async githubHook(req) {

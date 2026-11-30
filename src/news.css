@@ -37,14 +37,14 @@
 
 #news .pr { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
 #news .pr:last-child { border-bottom: 0; }
-#news .pr .face { flex: none; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: rgba(255,255,255,.08);
+#news .pr .face { flex: none; padding: 0; border: 0; cursor: pointer; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: rgba(255,255,255,.08);
                   outline: 1px solid rgba(255,255,255,.18); }
 #news .pr .face img { width: 100%; height: 100%; display: block; }
 #news .pr .text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 #news .pr .title { color: #F2F2F5; text-decoration: none; font-family: system-ui, sans-serif; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
 #news .pr .title:hover { color: #ffc95a; text-decoration: underline; }
-#news .pr small a { color: #b794ff; text-decoration: none; }
-#news .pr small a:hover { text-decoration: underline; }
+#news .pr .by { font: inherit; color: #b794ff; text-decoration: none; background: none; border: 0; padding: 0; cursor: pointer; }
+#news .pr .by:hover { text-decoration: underline; }
 #news .empty { color: #9a9db0; font-size: 11px; }
 
 #news-toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 7; max-width: min(560px, calc(100vw - 32px));

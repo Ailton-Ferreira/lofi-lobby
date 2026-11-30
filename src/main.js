@@ -5242,6 +5242,7 @@ const wall = setupWall({
 const news = setupNews({
   adminPassword: () => { try { return localStorage.getItem("admin-password") || ""; } catch { return ""; } },
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
+  openProfile: (n) => social.openProfile(n), // an author's profile in the game
 });
 // accounts, profiles, friends and private chat
 const social = setupSocial({

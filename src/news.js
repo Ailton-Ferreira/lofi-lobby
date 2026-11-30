@@ -1,5 +1,6 @@
 // News board: the admins' announcements and what is new in the game (each merged pull request, with a
-// link to it and to its author's GitHub profile). The room serves both at GET /api/news and says
+// link to it and to its author's profile in the game, or on GitHub without an account). The room serves
+// both at GET /api/news and says
 // { t: "news" } when either changes (worker/news.js, ADR 022). Opened by the newspaper button in the
 // top card or the B key; a dot on the button marks something you haven't seen.
 import "./news.css";
@@ -24,9 +25,9 @@ export function ago(at, now = Date.now()) {
 }
 
 /**
- * @param {{ adminPassword: () => string, send: (msg: object) => boolean }} deps
+ * @param {{ adminPassword: () => string, send: (msg: object) => boolean, openProfile: (n: number) => void }} deps
  */
-export function setupNews({ adminPassword, send }) {
+export function setupNews({ adminPassword, send, openProfile }) {
   const button = document.querySelector("#news-btn");
   const dot = button.querySelector("i");
   const panel = $("div");
@@ -113,7 +114,7 @@ export function setupNews({ adminPassword, send }) {
       }
       body.append(sec);
     }
-    // what's new: each merged pull request, its link, and who made it
+    // what's new: each merged pull request, its link, and who made it (their profile in the game, if they have an account)
     const sec = $("section", "prs");
     sec.append($("h3", "", "new in the game"));
     if (!data.prs.length) sec.append($("p", "empty", "nothing yet: the list comes from GitHub, give it a minute"));
@@ -121,27 +122,36 @@ export function setupNews({ adminPassword, send }) {
       if (!LOGIN.test(pr.login) || !Number.isSafeInteger(pr.n)) continue;
       const item = $("article", "pr");
       const who = `https://github.com/${pr.login}`;
-      const face = $("a", "face");
-      face.href = who;
-      face.target = "_blank";
-      face.rel = "noopener noreferrer";
-      face.title = `@${pr.login} on GitHub`;
+      const account = Number.isSafeInteger(pr.account) && pr.account >= 0 ? pr.account : -1;
+      // the author: a button to their profile in the game, or a link to GitHub without an account
+      const author = (cls, child) => {
+        const el = account >= 0 ? $("button", cls) : $("a", cls);
+        if (account >= 0) {
+          el.type = "button";
+          el.title = `@${pr.login}'s profile in the game`;
+          el.addEventListener("click", () => openProfile(account));
+        } else {
+          el.href = who;
+          el.target = "_blank";
+          el.rel = "noopener noreferrer";
+          el.title = `@${pr.login} on GitHub`;
+        }
+        el.append(child);
+        return el;
+      };
       const img = $("img");
       img.src = `${who}.png?size=64`;
       img.alt = "";
       img.loading = "lazy";
       img.referrerPolicy = "no-referrer";
-      face.append(img);
+      const face = author("face", img);
       const text = $("div", "text");
       const title = $("a", "title", pr.title);
       title.href = data.repo ? `https://github.com/${data.repo}/pull/${pr.n}` : who;
       title.target = "_blank";
       title.rel = "noopener noreferrer";
       const meta = $("small");
-      const by = $("a", "", "@" + pr.login);
-      by.href = who;
-      by.target = "_blank";
-      by.rel = "noopener noreferrer";
+      const by = author("by", "@" + pr.login);
       meta.append(`#${pr.n} · by `, by, ` · ${ago(pr.at)}`);
       text.append(title, meta);
       item.append(face, text);

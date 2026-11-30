@@ -12,7 +12,7 @@ The game changes almost every day, and every change is a pull request someone ma
 
 ## Decision
 
-- **One board, two lists.** A newspaper button in the top card (or **B**) opens `#news` (`src/news.js`): the admins' **announcements** first, then **new in the game**, one row per merged pull request with its title, a link to it, and its author's avatar and GitHub profile.
+- **One board, two lists.** A newspaper button in the top card (or **B**) opens `#news` (`src/news.js`): the admins' **announcements** first, then **new in the game**, one row per merged pull request with its title, a link to it, and its author's avatar and name. The name and avatar open the author's **profile in the game** when they have an account (the room looks the login up in D1 and adds `account` to the row); without one, their GitHub profile.
 - **The pull requests come from the read we already do.** The room reads the repository's closed pull requests for the contributor counts (`readContributors` in `worker/index.js`). The same pages now also give the news: the merged ones, newest first, the last 40 (`mergedPulls` in `worker/news.js`), kept in the room's storage (`news-prs`). Titles lose their conventional-commit prefix (`feat(ui): `).
 - **Fresh without hammering GitHub.** `GET /api/news` answers at once from storage and, when the list is older than 10 minutes (or from another deploy), reads GitHub again in the background, at most once per 10 minutes (the same retry gate as the counts). When the newest merged pull request changes, the room sends `{ t: "news" }` and open boards read again.
 - **Right away, when set up.** With the optional Worker secret `GITHUB_WEBHOOK_SECRET` and a repository webhook for pull requests to `/api/github`, a merge is read at once. The body is accepted only with GitHub's `X-Hub-Signature-256` HMAC (checked by `crypto.subtle.verify`, constant time); without the secret the route answers 404.
@@ -30,4 +30,5 @@ The game changes almost every day, and every change is a pull request someone ma
 
 - Every merged pull request shows up without anyone writing it: the title is what players read, so titles should be written for them.
 - Avatars load from `github.com/<login>.png` in the player's browser (no referrer).
+- An author's account is linked to their GitHub login for everyone. Elsewhere the game shows only the number and keeps the login to its owner (unless they tick GitHub on their profile); for contributors the board makes that link public, on purpose, so the people who build the game are found in it.
 - The admin types the announcement in the board itself; the server never trusts the client's claim to be admin.

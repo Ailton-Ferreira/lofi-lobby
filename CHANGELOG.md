@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- **News board**: the newspaper button in the top card (or **B**) opens what's new in the game: every merged pull request, newest first, with a link to it and to its author's GitHub profile and picture. It fills itself from GitHub, a few minutes after a merge (at once with a GitHub webhook, see `GITHUB_WEBHOOK_SECRET` in `wrangler.toml`). A dot on the button marks what you haven't seen ([ADR 022](docs/adr/022-news-board.md)).
+- **News board**: the newspaper button in the top card (or **B**) opens what's new in the game: every merged pull request, newest first, with a link to it and its author's picture and name, which open their profile in the game (or their GitHub profile if they have no account yet). It fills itself from GitHub, a few minutes after a merge (at once with a GitHub webhook, see `GITHUB_WEBHOOK_SECRET` in `wrangler.toml`). A dot on the button marks what you haven't seen ([ADR 022](docs/adr/022-news-board.md)).
 - **Announcements**: the admin writes them at the top of the news board; everyone online sees a new one as a card at the top of the screen, and it stays on the board until the admin takes it down.
 
 ### Changed
