@@ -179,7 +179,7 @@ test("an instancing budget: few kinds of thing, each drawn once", () => {
 test("no pines clip the cabin roof/chimney or block its front sightline", () => {
   const { cabin } = layout;
   const clipping = layout.pines.filter(
-    (p) => Math.abs(p.x - cabin.boxX) < cabin.w / 2 + 2.8 && Math.abs(p.z - cabin.boxZ) < cabin.d / 2 + 2.8,
+    (p) => Math.abs(p.x - cabin.boxX) < cabin.w / 2 + 5.0 && Math.abs(p.z - cabin.boxZ) < cabin.d / 2 + 5.0,
   );
   assert.equal(clipping.length, 0);
   const blocking = layout.pines.filter(
