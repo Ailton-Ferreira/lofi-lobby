@@ -303,8 +303,8 @@ export function createWhale(scene, { renderer, camera, waterY, isWater, openWate
   image.src = "/assets/whale-poses.png";
 
   const bend = { value: 0 };
-  // glows a little, like the pond's fish, to stay readable at night
-  const bodyMat = new THREE.MeshLambertMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.45, alphaTest: 0.5, side: THREE.DoubleSide });
+  // the picture's own colors, day and night: lit by the scene it went dark at night
+  const bodyMat = new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide });
   bodyMat.onBeforeCompile = (shader) => {
     shader.uniforms.uBend = bend;
     shader.vertexShader = shader.vertexShader
@@ -319,7 +319,7 @@ transformed.y += uBend * (tail * tail * 3.2 - head * head * 1.6);`,
   const body = new THREE.Mesh(new THREE.PlaneGeometry(SIZE.w, SIZE.h, 12, 1), bodyMat);
   const shadeMat = new THREE.MeshBasicMaterial({ map: shade, color: "#04101f", transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide, forceSinglePass: true });
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(SIZE.w, SIZE.h * 0.8).rotateX(-Math.PI / 2), shadeMat);
-  shadow.renderOrder = 2;
+  shadow.renderOrder = 3.5; // over the open water in a hole, under the cracks and the plates
 
   const pieces = icePieces();
   const shared = { plates: plateGeometry(pieces), cracks: crackGeometry(pieces), hole: holeGeometry(pieces) };
@@ -375,13 +375,9 @@ transformed.y += uBend * (tail * tail * 3.2 - head * head * 1.6);`,
         return;
       }
       if (!ready || !event.warm || sceneId !== event.scene) return void (root.visible = false);
-      if (!event.plan) {
-        const plan = planJump(event, isWater);
-        const y = waterY(plan.a.x, plan.a.z) ?? waterY(event.a.x, event.a.z);
-        if (y === null) return void (root.visible = false); // the scene isn't loaded yet
-        event.plan = plan;
-        event.y = y;
-      }
+      event.y ??= waterY(event.a.x, event.a.z);
+      if (event.y === null) return void (root.visible = false); // the scene isn't loaded yet
+      event.plan ??= planJump(event, isWater);
       root.visible = true;
       const { plan, y } = event;
       const { a, b, dx, dz, leap } = plan;

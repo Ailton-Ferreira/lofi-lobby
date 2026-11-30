@@ -12,7 +12,7 @@
 //                     { t: "ground", on }   (sit on the ground, or get up)
 //                     { t: "emote", e }   (an emote over your head: e is its number in src/emote-list.js)
 //                     { t: "fish", on, x, z }   (your fishing line is out, the bobber at x, z; or back in)
-//                     { t: "fish", on: false, caught: true }   (a fish was pulled in; the room rolls the lake whale event)
+//                     { t: "fish", on: false, caught: true }   (a fish was pulled in; the room rolls for the whale, in either scene)
 //                     { t: "cat", id }   (feed one of the town cats)
 //                     { t: "github-start" }   (log in with GitHub: ask for a code to type at github.com/login/device)
 //                     { t: "github-poll" }   (has the player typed the code yet?)
@@ -35,7 +35,7 @@
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
 //                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
-//                     { t: "whale", playerId, a, b, at, jumpAt, until }   (a lake fisher pulled the whale; all lake clients animate the same jump)
+//                     { t: "whale", playerId, a, at, jumpAt, until }   (that player's catch called the whale to a; everyone in the scene animates the same jump)
 //                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
 //                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
 //                     { t: "ttt", game }
@@ -211,8 +211,7 @@ import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQ
 import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
-import { cellAt as lakeCellAt } from "../src/lake-layout.js";
-import { tryStartLakeWhale } from "./lake-whale.js";
+import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
 
 const DIRS = ["down", "up", "left", "right"];
 const cleanText = (s, max) =>
@@ -739,11 +738,8 @@ export class Room {
     server.send(JSON.stringify({ t: "you", id, v: this.env.VERSION?.id || "", now: Date.now(), token: leaveToken }));
     const radio = await this.state.storage.get("radio");
     if (radio) server.send(JSON.stringify({ t: "radio", command: radio }));
-    if (room === "lago" || room === HOME) {
-      const whale = await this.state.storage.get("whale:" + room);
-      if (whale?.until > Date.now()) server.send(JSON.stringify({ t: "whale", ...whale }));
-      else if (whale) await this.state.storage.delete("whale:" + room);
-    }
+    const whale = await this.state.storage.get("whale:" + room);
+    if (whale?.until > Date.now()) server.send(JSON.stringify({ t: "whale", ...whale }));
     // the capybara and the cats live in the town
     const capy = room === HOME && (await this.state.storage.get("capy"));
     if (capy) server.send(JSON.stringify({ t: "capy", ...capy }));
@@ -997,25 +993,17 @@ export class Room {
     } else if (m.t === "fish") {
       // the fishing line is out (where the bobber floats, in the town) or back in. Kept on the
       // player, so whoever joins later sees it; the timer itself stays in that player's browser
-      const caught = m.caught === true && m.on !== true && Array.isArray(p.fish) && p.fish.length === 2;
-      const catchSpot = caught ? p.fish : null;
+      const catchSpot = m.caught === true && m.on !== true ? p.fish : null;
+      const outFor = p.fish ? Date.now() - p.fishAt : 0;
+      if (m.on === true && !p.fish) p.fishAt = Date.now();
       p.fish = m.on === true ? [number(m.x), number(m.z)] : null;
       ws.serializeAttachment(p);
       say({ t: "fish", id: p.id, fish: p.fish }, ws);
-      // The server rolls once per real catch. The room queue makes the stored whale lease atomic
-      // when two fishers pull at nearly the same time.
-      if (caught && (room === HOME || (room === "lago" && lakeCellAt(catchSpot[0], catchSpot[1]) === "~"))) {
-        await this.queueTtt(() => tryStartLakeWhale({
-          storage: this.state.storage,
-          playerId: p.id,
-          catchSpot,
-          room,
-          broadcast: (event) => say(event),
-          schedule: async (until) => {
-            const alarm = await this.state.storage.getAlarm();
-            if (alarm == null || alarm > until) await this.state.storage.setAlarm(until);
-          },
-        }));
+      // A catch rolls for the whale. The timer is the browser's, so the room can't tell a real catch from a
+      // made-up one: it takes a line that was out on water near the player for as long as the shortest focus
+      // (kept on the player: the buckets above are forgotten when the room sleeps). Otherwise it only comes in.
+      if (catchSpot && outFor >= LAKE_WHALE_LINE_MS && whaleCanHear(room, catchSpot, p)) {
+        await this.queueTtt(() => tryStartLakeWhale({ storage: this.state.storage, playerId: p.id, catchSpot, room, broadcast: (event) => say(event) }));
       }
     } else if (m.t === "cat") {
       if (typeof m.id !== "string" || !CAT_IDS.includes(m.id)) return;
@@ -1421,11 +1409,7 @@ export class Room {
     }
   }
   async syncHeartbeatAlarm() {
-    if (this.openSockets().length !== 0) return;
-    const whales = await Promise.all([HOME, "lago"].map((room) => this.state.storage.get("whale:" + room)));
-    const next = whales.filter((w) => w?.until > Date.now()).reduce((n, w) => Math.min(n, w.until), Infinity);
-    if (Number.isFinite(next)) await this.state.storage.setAlarm(next);
-    else await this.state.storage.deleteAlarm();
+    if (this.openSockets().length === 0) await this.state.storage.deleteAlarm();
   }
   async alarm() {
     const now = Date.now();
@@ -1447,15 +1431,8 @@ export class Room {
     await this.maybeStartCatRide(Date.now());
     await this.maybeStartOwlVisit(Date.now());
     await this.rpsSweep(Date.now()).catch(() => {}); // never in the way of the next alarm
-    let nextWhale = Infinity;
-    for (const room of [HOME, "lago"]) {
-      const key = "whale:" + room;
-      const whale = await this.state.storage.get(key);
-      if (whale && whale.until <= now) await this.state.storage.delete(key);
-      else if (whale?.until > now) nextWhale = Math.min(nextWhale, whale.until);
-    }
-    if (this.openSockets().length > 0) await this.state.storage.setAlarm(Math.min(now + HEARTBEAT_CHECK_MS, nextWhale));
-    else if (Number.isFinite(nextWhale)) await this.state.storage.setAlarm(nextWhale);
+    await sweepLakeWhales(this.state.storage, ROOMS, now);
+    if (this.openSockets().length > 0) await this.state.storage.setAlarm(Date.now() + HEARTBEAT_CHECK_MS);
     await this.tttQueue;
   }
   // Server-only cat-on-head lottery: picks random online players on the heartbeat alarm,

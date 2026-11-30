@@ -6085,7 +6085,7 @@ function loop() {
   if (whalePreview && (sceneId === "lago" ? lake : pondBox) && !gamePaused && roomNow() >= nextWhalePreview) {
     const at = roomNow();
     const [x, z] = previewParams.get("spot")?.split(",").map(Number) ?? (sceneId === HOME ? [0, pondBox.getCenter(new THREE.Vector3()).z] : [-12, -8]);
-    whale.set({ a: { x, z }, b: { x, z }, at, jumpAt: at + 3000, until: at + 10000 }, sceneId);
+    whale.set({ a: { x, z }, at, jumpAt: at + 3000, until: at + 10000 }, sceneId);
     nextWhalePreview = at + 12000;
   }
   whale.update(roomNow(), sceneId, waterUniforms.uIce.value);

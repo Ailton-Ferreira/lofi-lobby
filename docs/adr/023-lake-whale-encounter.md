@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Proposed |
 | **Date** | 2026-11-30 |
-| **Deciders** | Yudi Ganeko |
+| **Deciders** | Contributors |
 
 ## Context
 
@@ -13,12 +13,12 @@ A caught fish in the lake can trigger a whale jump. Every client in the lake mus
 ## Decision
 
 - The client marks a catch only when its normal bite flow pulls in a fish, while the server still has that player's line recorded as out.
-- The Room Durable Object accepts catch markers for an active line in either scene; in `lago` the bobber must be on a water tile. Frozen pond catches also trigger the event. It rolls the 20% chance on the server.
+- The Room Durable Object accepts catch markers for an active line in either scene; the bobber must be on that scene's water (the lake's tiles, or the town pond's box) and within 9 units of its player. The line must also have been out for 55 s (the shortest focus is a minute), counted by the server; otherwise it only comes in, without a roll. That time is kept on the player and not in a rate bucket because the buckets are in memory, and an idle room sleeps and forgets them. Frozen pond catches also trigger the event. It rolls the 20% chance on the server.
 - The existing room work queue serializes successful rolls. The server checks and writes one short-lived `whale:<scene>` event per scene in Durable Object storage before broadcasting it to clients in the scene. While that lease is active, another catch cannot claim the whale.
-- The event carries one player ID, two water points, and the shared start, jump, and end timestamps. New connections to that scene receive the event only while it is active.
+- The event carries one player ID, the bobber's point, and the shared start, jump, and end timestamps. New connections to that scene receive the event only while it is active.
 - The whole animation is worked out from that event and the room's clock. `src/whale-motion.js` (pure, tested) plans the jump and the timeline; `src/whale.js` draws it.
-- `planJump` moves the start away from the shore or the pier until the whale's body fits in open water and picks a landing spot with water all along the way, seeded by the event's start time. Everyone plans the same jump, so the message's `b` (the same point as `a` in the town) isn't used to draw.
-- The versioned `public/assets/whale-poses.png` holds the four poses made from the user-provided whale artwork, reduced to their own pixel size (320x64, 2.5 KB; it was 2172x724, 622 KB).
+- `planJump` moves the start away from the shore or the pier until the whale's body fits in open water and picks a landing spot with water all along the way, seeded by the event's start time, so everyone plans the same jump.
+- The versioned `public/assets/whale-poses.png` holds the four poses made from a picture the contributor supplied, reduced to their own pixel size (320x64, 2.5 KB; it was 2172x724, 622 KB). The picture is of Kyogre, a Pokémon character; its author and license are not recorded, so whether it can be used is the owner's call ([CONTRIBUTING](../../CONTRIBUTING.md), item 5). Another four-pose sheet of the same size can take its place without code changes.
 
 ## Alternatives considered
 
@@ -34,13 +34,13 @@ A caught fish in the lake can trigger a whale jump. Every client in the lake mus
 
 - Only the server chooses whether a valid catch starts the event and which player owns it.
 - The event is visual and lasts about 10 seconds; it does not change the fish collection or grant a whale item.
-- The timer and fish species remain client-side, as before. A catch marker can be sent only for a recorded active line, but the server does not independently simulate the local focus timer.
-- The active event record is deleted by the Durable Object alarm at its end time (or on a later scene join if already expired). Its player ID and water coordinates are retained only for the animation window.
+- The timer and fish species remain client-side, as before. A catch marker can be sent only for a recorded active line, but the server does not independently simulate the local focus timer: a modified client can ask for a roll without fishing, after leaving a line out for that long. Whoever reconnects has the line counted from then, so a catch right after it doesn't roll.
+- There is one event record per scene. An expired one is ignored, replaced by the next event, and deleted on the room's usual 60-second heartbeat; the whale sets no alarm of its own, so the cats' and owls' rolls on that heartbeat (ADR 009) keep their pace. When the last player leaves, it stays until someone is back.
 - If a later mechanic needs whale rewards, a longer tug mini-game, or a cooldown between encounters, revise the event contract and lease lifetime here.
 
 ## Configuration
 
-There are no environment variables or settings. The 20% rate, 3-second pre-jump interval, and 10-second event lifetime are constants in `worker/lake-whale.js`; the jump's height, depth and time in the air, the knocks on the ice, the hole's size and the freezing time are constants in `src/whale-motion.js`.
+There are no environment variables or settings. The 20% rate, the 55 seconds, 3-second pre-jump interval, and 10-second event lifetime are constants in `worker/lake-whale.js`; the jump's height, depth and time in the air, the knocks on the ice, the hole's size and the freezing time are constants in `src/whale-motion.js`.
 
 ## Timeline
 
