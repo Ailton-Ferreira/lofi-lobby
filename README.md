@@ -43,6 +43,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | N or the day/night button | switch between night, day and automatic day/night cycle for you |
 | R or the rain button | turn the rain on or off for you (greyer sky by day) |
 | F or the full screen button | enter or leave full screen (hidden where the browser can't, e.g. iPhone) |
+| L or the gauge button | **L** toggles low graphics; the gauge button opens graphics settings (shadows, lighting fx, rain detail, ambient animations, 75% resolution, 30 fps cap on phones or always; only for you, remembered) |
 | B, or E (or a tap on the note) by the board | open the message wall: read the notes, like them and pin your own (most liked first, or newest) |
 | E (or a tap on the note) at the pond's edge, facing the water | fish: choose how many minutes to focus; when the time is up a fish bites and you have a minute to press E again and pull it in (everyone sees your line out; the timer is yours) |
 | Mouse wheel, + / -, or a pinch on phones | zoom the camera in or out (remembered); the view also fits the window, so a phone held upright or a tall window shows more town |
@@ -83,6 +84,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Owls | Two code-drawn owls: between visits each sits on a perch picked from the room's clock (`roomNow()`), so perching sends no messages; head visits use the cats' heartbeat lottery (`{ t: "owl" }`), one animal per head | [`src/owl.js`](src/owl.js) |
 | Rock, paper, scissors | Two players close by, in the same scene; the room keeps the secret picks and every invite and match in its storage, and tells only the two players (`worker/rps.js`, `src/rps.js`); the rules are a pure, tested module (`src/rps-rules.js`) | [ADR 018](docs/adr/018-private-rock-paper-scissors.md) |
 | Links and likes on a profile | GitHub (the proven login, only when its owner ticks it), a LinkedIn handle and one `https` site, checked by the same rules on both sides (`worker/links.js`); a like is a row of `profile_likes` in D1 whose primary key is the pair of accounts, so one per account | [ADR 019](docs/adr/019-profile-links-and-likes.md) |
+| Graphics quality | Client-side **settings panel** (`#quality`) and **L** preset toggle (`full` / `low` / `custom`), persisted in `localStorage`: dynamic shadows, lighting effects, rain particles, ambient animations, 75% resolution, and 30 fps cap | [ADR 020](docs/adr/020-client-side-graphics-quality.md) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per connection | [SECURITY.md](SECURITY.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
@@ -104,10 +106,8 @@ src/
   cat-debug.js      dev-only cat & NavGrid debug module (stripped from production builds)
   cycle-debug.js    dev-only cycle debug module (stripped from production builds)
   radio.js          YouTube player (off screen) synced by the clock or by the room's radio command
-  emotes.js         emotes over the head and their picker (the pictures: emote-list.js, pure, tested)
-  social.js         account, profile (medals, likes, links), friends list, private chat tabs
-  rps.js            rock, paper, scissors: the challenge, the invite card and the panel
-  rps-rules.js      rock, paper, scissors rules and state, shared with the worker (pure, tested)
+  quality.js        graphics quality presets, validation, particle scaling and frame-cap schedule (pure, tested)
+  quality-ui.js     graphics settings popover panel (presets + per-feature toggles)
   scenes.js         the scenes (= rooms) and their portals
   lake.js           the lake scene, built from the town's pieces
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
