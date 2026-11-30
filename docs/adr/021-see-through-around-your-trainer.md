@@ -20,6 +20,7 @@ The part of an object **in front of you and inside a circle around you** is draw
 - The trainers and animals (drawn at their feet's depth, [ADR 003](003-sprites-take-the-depth-of-the-feet.md)) are marked `userData.noSeeThrough` and left alone, as are transparent materials (water, glows).
 - Seats are left alone too (their own materials, marked the same way): the benches, and the lake's picnic tables and swing. They are low and hide nobody, and whoever sits on one stays whole.
 - Shadows use their own depth materials, so they stay whole.
+- It is a graphics setting ([ADR 020](020-client-side-graphics-quality.md)): **on in `full`, off in `low`**. Off, the patched materials are built again without the circle (`setSeeThrough`), not just with it hidden: the `discard` it adds stops the GPU from skipping hidden pixels early, which costs most on phones.
 
 ## Alternatives considered
 

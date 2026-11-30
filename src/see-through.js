@@ -40,15 +40,21 @@ if (uSeeOn > 0.5 && vSeeWorld.z > uSeeZ && vSeeWorld.y > uSeeFloor) {
   }
 }`;
 
+// Off (the graphics setting), the shaders are built without the circle at all: its `discard` alone
+// would keep costing on the GPU, even with the circle hidden.
+let enabled = true;
 const patched = new WeakSet();
+const patchedRefs = new Set(); // WeakRefs: a material thrown away (the lake's, on dispose) is not kept alive
 function patch(m) {
   if (patched.has(m) || m.userData.noSeeThrough || m.transparent) return;
   if (!(m.isMeshLambertMaterial || m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshBasicMaterial || m.isMeshToonMaterial)) return;
   patched.add(m);
+  patchedRefs.add(new WeakRef(m));
   const before = Object.hasOwn(m, "onBeforeCompile") ? m.onBeforeCompile : null;
   const beforeKey = before ? before.toString() : "";
   m.onBeforeCompile = (shader, renderer) => {
     before?.(shader, renderer);
+    if (!enabled) return;
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${VERTEX_HEAD}`)
@@ -57,7 +63,7 @@ function patch(m) {
       .replace("#include <common>", `#include <common>\n${FRAGMENT_HEAD}`)
       .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${FRAGMENT_BODY}`);
   };
-  m.customProgramCacheKey = () => `see-through|${beforeKey}`;
+  m.customProgramCacheKey = () => `see-through:${enabled ? 1 : 0}|${beforeKey}`;
   m.needsUpdate = true;
 }
 
@@ -66,6 +72,18 @@ export function seeThrough(root) {
     if (!o.isMesh || o.isSprite) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) patch(m);
   });
+}
+
+// Turn the circle on or off: every patched material is built again, once.
+export function setSeeThrough(on) {
+  if (enabled === !!on) return;
+  enabled = !!on;
+  uniforms.uSeeOn.value = 0;
+  for (const ref of patchedRefs) {
+    const m = ref.deref();
+    if (m) m.needsUpdate = true;
+    else patchedRefs.delete(ref);
+  }
 }
 
 const _mid = new THREE.Vector3();

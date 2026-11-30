@@ -21,7 +21,7 @@ import { cellAt as lakeCellAt } from "./lake-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR, LUCARIO_RADIUS } from "./lucario.js";
-import { seeThrough, updateSeeThrough } from "./see-through.js";
+import { seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
@@ -1933,6 +1933,7 @@ function applyQuality(init = false) {
   for (const g of lampGlows) g.visible = quality.lights;
   if (wetReady) applyWet();
   renderer.setPixelRatio(quality.renderScale);
+  setSeeThrough(quality.seeThrough);
   const prevRain = rainActive;
   rainActive = scaledCount(RAIN.count, quality.rain);
   // drops that sat unused while in light rain jump back around the player instead of far behind
@@ -6066,8 +6067,10 @@ function loop() {
   const movers = [...others.values()].filter((o) => !isRideSeat(o.seat)).map((o) => o.mesh);
   updateShadowLamps(sprite.position, dt); // which lamps cast a shadow: the nearest ones
   updateLampShadows([...(riding ? [] : [sprite]), ...(sceneId === HOME ? [capy.mesh, lucario.mesh] : []), ...movers]); // not the cats or the owls (outOfLampShadows)
-  camera.updateMatrixWorld();
-  updateSeeThrough(camera, renderer, { x: sprite.position.x, y: pos.y, z: sprite.position.z });
+  if (quality.seeThrough) {
+    camera.updateMatrixWorld();
+    updateSeeThrough(camera, renderer, { x: sprite.position.x, y: pos.y, z: sprite.position.z });
+  }
   renderer.render(scene, camera);
   updateNameTags();
   updateBubbles();
