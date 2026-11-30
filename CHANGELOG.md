@@ -8,6 +8,9 @@
 - **A banner on every pull request**: the first picture of a pull request's description is printed with its story, so a pull request without one now fails the "PR banner" check; the pull request template asks for it.
 - **Chat on either side**: the arrows button in the commands card moves the chat to the left (the other cards go to the right) and back. Remembered, on computers.
 
+### Fixed
+- **Players standing in the pond after a deploy**: a tab that reloaded in the first moments of a deploy could load the old game again and keep walking the old town, so the others saw it in the new pond. Every tab now checks, on each connection and every 5 minutes, that it runs the build the site serves, and reloads if not. And the room sends a tab that reports itself clearly inside the pond back through a reload (at most once per IP every 5 minutes); its saved spot is then moved to the nearest free ground or the spawn.
+
 ### Changed
 - **The Lago zooms like the town**: the wheel, **+**/**-** and pinch go as far out there as in the town (it used to stop at the usual distance).
 - **The pond is the middle of the town**: about three times bigger, with a shore of stones, a small island with a pine (the Christmas tree in December), a wide sand way down each side, flowers along the water and two benches looking at it. Nothing crosses it any more: the town goes on south, and the carousel, the Ferris wheel and the roller coaster moved to a terrace below the pond, framed by a sand walk, with lamps around it and a sign with its name by the way in ([ADR 023](docs/adr/023-pond-in-the-middle-and-fair-terrace.md)).

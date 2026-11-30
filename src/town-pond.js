@@ -38,6 +38,10 @@ export const SOUTH = {
   ],
 };
 
+// the town model's tile grid once it is scaled and centred (src/main.js, prepareTown): a tile's corner
+// at the origin in x, and half a tile off it in z. The room uses it to know the pond without the model.
+export const TOWN_GRID = { x0: 0, z0: -TILE / 2, size: TILE };
+
 const inEllipse = (x, z, e) => ((x - e.x) / e.rx) ** 2 + ((z - e.z) / e.rz) ** 2 < 1;
 const inBox = (x, z, b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
 
