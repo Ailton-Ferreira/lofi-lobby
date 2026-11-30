@@ -219,3 +219,6 @@
 }
 /* Lucario's two actions side by side: the row moves with him, the buttons are always on while it shows */
 #lucario-prompt button { position: static; transform: none; opacity: 1; pointer-events: auto; animation-play-state: running; }
+/* a writer's name opens their profile: looks like the name it was, underlines on hover */
+#wall .author { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+#wall .author:hover, #wall .author:focus-visible { text-decoration: underline; text-underline-offset: 2px; outline: none; }

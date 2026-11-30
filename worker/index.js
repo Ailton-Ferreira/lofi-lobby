@@ -229,6 +229,17 @@ async function ownerOf(key) {
 }
 // a note or reply as the browser sees it: never the owner hash, only "mine" for the one asking
 // (and "open" for a legacy note nobody owns: the admin can claim those)
+// the account that wrote a note or reply: from the browser's login session, looked up in D1, never a
+// number the client sends. Guests (and a database that doesn't answer) sign without one.
+async function writerAccount(accounts, session) {
+  if (typeof session !== "string" || !GH_SESSION.test(session) || !accounts?.on) return null;
+  try {
+    const a = await accounts.session(await sessionKey(session));
+    return Number.isSafeInteger(a?.n) ? a.n : null;
+  } catch {
+    return null;
+  }
+}
 const shown = (id, note, asking) => shownEntry(id, note, asking, { includeOpen: true });
 const shownReply = (id, reply, asking) => shownEntry(id, reply, asking);
 const number = (v) => {
@@ -408,7 +419,8 @@ export class Room {
       if (!note) return json({ error: "this note is gone" }, 404);
       if (existing.size >= MAX_REPLIES) return json({ error: "this note has all the replies it can hold" }, 409);
       const replyId = `r:${String(at).padStart(15, "0")}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
-      const reply = { name: wallName(m.name), gender: gender(m.gender), text, at, ...(owner && { owner }) };
+      const n = await writerAccount(this.accounts, m.session);
+      const reply = { name: wallName(m.name), gender: gender(m.gender), text, at, ...(owner && { owner }), ...(n != null && { n }) };
       await this.state.storage.put(prefix + replyId, reply);
       const [latestNote, allReplies] = await Promise.all([
         this.state.storage.get(noteId),
@@ -499,7 +511,8 @@ export class Room {
       const wait = (last || 0) + NOTE_EVERY_MS - at;
       if (wait > 0) return json({ error: `wait ${Math.ceil(wait / 1000)} s for the next note` }, 429);
       const owner = await ownerOf(m.key);
-      const note = { name, gender: gender(m.gender), text, at, color: NOTE_COLORS.includes(m.color) ? m.color : "cream", ...(owner && { owner }) };
+      const n = await writerAccount(this.accounts, m.session);
+      const note = { name, gender: gender(m.gender), text, at, ...(n != null && { n }), color: NOTE_COLORS.includes(m.color) ? m.color : "cream", ...(owner && { owner }) };
       const id = `note:${String(at).padStart(15, "0")}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
       await this.state.storage.put({ [id]: note, [lastKey]: at, "note-count": count + 1 });
       if (owner) await this.ownNote(owner, id, true);

@@ -5056,7 +5056,14 @@ elInput.addEventListener("keydown", (e) => {
 });
 
 // ---- Message wall ----
-const wall = setupWall({ getName: () => NAME, getGender: () => GENDER, isAdmin: () => IS_ADMIN });
+const wall = setupWall({
+  getName: () => NAME,
+  getGender: () => GENDER,
+  isAdmin: () => IS_ADMIN,
+  getSession: githubSession, // a logged-in writer's notes carry their account (the room checks the session)
+  // a writer's name on the wall: their profile (an account's if they wrote it logged in, else their name and look)
+  openAuthor: ({ name, gender, n }) => social.openProfile(n, { name, gender }),
+});
 // accounts, profiles, friends and private chat
 const social = setupSocial({
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
