@@ -434,8 +434,12 @@ export function createLake(kit) {
     seats: layout.seats.map((b) => ({ ...b, y: 0 })), // { x, y, z, face }: two seats each, as main.js's benches
     seatBoxes,
     // night: 0 by day, 1 at night; swingBusy: someone sits on it, so it holds still
-    update(t, night, swingBusy) {
+    update(t, night, swingBusy, animate = true) {
       for (const m of glowing) m.emissiveIntensity = 0.55 - 0.4 * night;
+      if (!animate) {
+        seat.rotation.x = 0;
+        return;
+      }
       for (const tex of falls) tex.offset.y = t * 0.9; // pouring down
       for (const tex of foams) tex.offset.x = Math.sin(t * 0.7) * 0.15; // churning
       seat.rotation.x = swingBusy ? seat.rotation.x * 0.9 : Math.sin(t * 1.3) * 0.06;
