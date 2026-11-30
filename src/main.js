@@ -13,6 +13,7 @@ import { createLake } from "./lake.js";
 import { cellAt as lakeCellAt } from "./lake-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
+import { createLucario, LUCARIO_NEAR, LUCARIO_RADIUS } from "./lucario.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
@@ -1692,7 +1693,10 @@ rainBtn.addEventListener("click", (e) => {
 });
 addEventListener("keydown", (e) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
-  if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "r") cycleWeather();
+  if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "r") {
+    if (nearLucario()) interactLucario("aura");
+    else cycleWeather();
+  }
 });
 
 // ---- Fireflies ----
@@ -2288,6 +2292,7 @@ function buildCatNavGrid() {
     cat.leg = null;
     if (!nodes.length) cat.mesh.position.set(0, fallbackY, 5);
   }
+  placeLucarioWalk();
 }
 
 function catHash(a, b) {
@@ -2434,6 +2439,8 @@ function samplePathPoint(path, cumDist, totalDist, dist) {
     x: a.x + dx * frac,
     y: a.y + (b.y - a.y) * frac,
     z: a.z + dz * frac,
+    dirX: dx,
+    dirZ: dz,
     dir: Math.abs(dx) >= Math.abs(dz) ? (dx >= 0 ? "right" : "left") : dz >= 0 ? "down" : "up",
   };
 }
@@ -2704,6 +2711,9 @@ function isFree(x, z, currentY, inTown = false) {
   // the capybara is solid, but it moves: a step that takes you away from it is always allowed
   const toCapy = Math.hypot(x - capy.mesh.position.x, z - capy.mesh.position.z);
   if (toCapy < CAPY_RADIUS + BODY_RADIUS * 0.5 && toCapy < Math.hypot(pos.x - capy.mesh.position.x, pos.z - capy.mesh.position.z)) return false;
+  const toLucario = Math.hypot(x - lucario.mesh.position.x, z - lucario.mesh.position.z);
+  if (lucario.mesh.visible && toLucario < LUCARIO_RADIUS + BODY_RADIUS * 0.5 &&
+      toLucario < Math.hypot(pos.x - lucario.mesh.position.x, pos.z - lucario.mesh.position.z)) return false;
   if (Math.abs(x - board.position.x) < 3.8 + BODY_RADIUS * 0.5 && Math.abs(z - board.position.z) < 0.5 + BODY_RADIUS * 0.5) return false;
   for (const p of lampPosts)
     if (
@@ -3061,6 +3071,18 @@ gl_Position.z = (feetClip.z / feetClip.w) * gl_Position.w;`,
 const myFeet = useFeetDepth(sprite);
 const capyFeet = useFeetDepth(capy.mesh);
 for (const o of owls) o.feet = useFeetDepth(o.mesh);
+const lucario = createLucario();
+lobbyRoot.add(lucario.mesh, lucario.aura);
+lucario.mesh.visible = false;
+const lucarioFeet = useFeetDepth(lucario.mesh);
+const lucarioGroundShadow = new THREE.Mesh(
+  new THREE.CircleGeometry(0.55, 20),
+  new THREE.MeshBasicMaterial({ map: glowTexture, color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }),
+);
+lucarioGroundShadow.rotation.x = -Math.PI / 2;
+lucarioGroundShadow.renderOrder = 2;
+lucarioGroundShadow.visible = false;
+lobbyRoot.add(lucarioGroundShadow);
 const _toCam = new THREE.Vector3();
 const occlusionRay = new THREE.Ray();
 const _hit = new THREE.Vector3();
@@ -3091,6 +3113,7 @@ function setFeet(feet, x, y, z) {
 function updateOcclusion() {
   setFeet(myFeet, pos.x + slide.x, pos.y, pos.z + slide.z);
   setFeet(capyFeet, capy.mesh.position.x, capy.mesh.position.y, capy.mesh.position.z);
+  if (sceneId === HOME && lucario.mesh.visible) setFeet(lucarioFeet, lucario.mesh.position.x, lucario.mesh.position.y, lucario.mesh.position.z);
   for (const o of others.values()) setFeet(o.feet, o.mesh.position.x, o.mesh.position.y, o.mesh.position.z);
   // After trainers: a perched cat shares its rider's depth nudged slightly forward so it sits
   // over the cap without Z-fighting while still hiding behind walls/benches in front of the rider.
@@ -4757,12 +4780,177 @@ catPrompt.addEventListener("click", (e) => {
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 document.body.append(catPrompt);
+
+// ---- Lucario: permanent NPC with obstacle-aware navigation on the town grid ----
+const LUCARIO_LEG_MS = 26000, LUCARIO_SPEED = 1.85, LUCARIO_REPLAN_MS = 850, LUCARIO_ACTOR_CLEARANCE = 3.25;
+let lucarioPatrolNodes = [], lucarioPatrolSet = new Set(), lucarioPausedMs = 0, lucarioInteraction = null;
+let lucarioRoute = { slot: -1, path: [], cumDist: [], totalDist: 0, distance: 0, targetIdx: -1, lastPlan: 0, lastTick: 0 };
+function lucarioClearOfFixedObjects(n) {
+  return !insideSolid(n.x,n.z,1.7,2.4) && Math.hypot(n.x-board.position.x,n.z-board.position.z)>5.5 &&
+    lampPosts.every(p=>Math.hypot(p.position.x-n.x,p.position.z-n.z)>2.8) &&
+    benches.every(b=>Math.hypot(b.x-n.x,b.z-n.z)>3.2) && !onRide(n.x,n.z,1.8);
+}
+function placeLucarioWalk() {
+  const nodes=catNav.nodes;
+  if(!nodes.length||!pondBox||sceneId!==HOME){lucario.mesh.visible=false;lucarioGroundShadow.visible=false;return;}
+  const frontLimit=Math.max(townBox.min.z+12,pondBox.min.z-10);
+  const suitable=n=>{
+    if(n.z<frontLimit||!lucarioClearOfFixedObjects(n))return false;
+    if(Math.hypot(n.x-capy.mesh.position.x,n.z-capy.mesh.position.z)<7)return false;
+    const p=pondDistance(n.x,n.z),nearPond=p>=2.2&&p<=12;
+    const w=Math.hypot(n.x-WHEEL.x,n.z-WHEEL.z),c=Math.hypot(n.x-CAROUSEL.x,n.z-CAROUSEL.z);
+    return nearPond||(w>=WHEEL.halfWidth+2&&w<=19)||(c>=CAROUSEL.base+2&&c<=16);
+  };
+  const routeNodes=nodes.map((node,index)=>({node,index}))
+    .filter(({node})=>node.z>frontLimit&&lucarioClearOfFixedObjects(node)&&
+      Math.hypot(node.x-capy.mesh.position.x,node.z-capy.mesh.position.z)>5.5).map(x=>x.index);
+  lucarioPatrolSet=new Set(routeNodes);
+  lucarioPatrolNodes=routeNodes.filter(i=>suitable(nodes[i]));
+  if(lucarioPatrolNodes.length<8){
+    const center=townBox.getCenter(new THREE.Vector3());
+    lucarioPatrolNodes=routeNodes.filter(i=>Math.hypot(nodes[i].x-center.x,nodes[i].z-center.z)<34);
+  }
+  if(lucarioPatrolNodes.length<2){lucario.mesh.visible=false;lucarioGroundShadow.visible=false;return;}
+  const first=nodes[lucarioPatrolNodes[Math.floor(lucarioPatrolNodes.length*.5)]];
+  lucario.mesh.position.set(first.x,groundHeight(first.x,first.z),first.z);
+  lucario.mesh.visible=true;
+  lucarioRoute={slot:-1,path:[],cumDist:[],totalDist:0,distance:0,targetIdx:-1,lastPlan:0,lastTick:performance.now()};
+}
+function lucarioActorPositions(){
+  const a=[{x:pos.x,z:pos.z,r:LUCARIO_ACTOR_CLEARANCE}];
+  for(const o of others.values())if(o.seat<0)a.push({x:o.mesh.position.x,z:o.mesh.position.z,r:LUCARIO_ACTOR_CLEARANCE});
+  a.push({x:capy.mesh.position.x,z:capy.mesh.position.z,r:CAPY_RADIUS+1.6});
+  for(const c of cats)if(!c.ride&&!c.hopOff)a.push({x:c.mesh.position.x,z:c.mesh.position.z,r:2.15});
+  return a;
+}
+function lucarioNodeBlocked(n,actors,allow=-1,index=-1){
+  if(index===allow)return false;
+  return !lucarioClearOfFixedObjects(n)||actors.some(a=>Math.hypot(n.x-a.x,n.z-a.z)<a.r);
+}
+function findLucarioPath(start,end,actors=[]){
+  const nodes=catNav.nodes;
+  if(start===end)return[nodes[start]];
+  if(!lucarioPatrolSet.has(start)||!lucarioPatrolSet.has(end))return[];
+  const parent=new Int32Array(nodes.length).fill(-1),queue=new Int32Array(nodes.length);
+  let head=0,tail=0;parent[start]=start;queue[tail++]=start;
+  while(head<tail){
+    const u=queue[head++];
+    if(u===end)break;
+    for(const[v]of nodes[u].adj){
+      if(!lucarioPatrolSet.has(v)||parent[v]!==-1||lucarioNodeBlocked(nodes[v],actors,start,v))continue;
+      parent[v]=u;queue[tail++]=v;
+      if(v===end){head=tail;break;}
+    }
+  }
+  if(parent[end]===-1)return[];
+  const path=[];for(let i=end;;i=parent[i]){path.push(nodes[i]);if(i===start)break;}
+  return path.reverse();
+}
+function lucarioTarget(slot,previous=-1,actors=[]){
+  let seed=(Math.imul(slot+1,0x45d9f3b)^0x6d2b79f5)>>>0;
+  seed^=seed>>>16;seed=Math.imul(seed,0x45d9f3b);seed^=seed>>>16;
+  const p=lucario.mesh.position;
+  const candidates=lucarioPatrolNodes.filter(i=>i!==previous&&actors.every(a=>{
+    const n=catNav.nodes[i];return Math.hypot(n.x-a.x,n.z-a.z)>a.r+1.2;
+  })&&Math.hypot(catNav.nodes[i].x-p.x,catNav.nodes[i].z-p.z)>6);
+  return candidates.length?candidates[(seed>>>0)%candidates.length]:lucarioPatrolNodes[0];
+}
+function lucarioNearestPatrolNode(x,z){
+  let best=-1,distance=Infinity;
+  for(const i of lucarioPatrolNodes){const n=catNav.nodes[i],d=Math.hypot(n.x-x,n.z-z);if(d<distance){best=i;distance=d;}}
+  return best;
+}
+function planLucarioRoute(slot,now){
+  const p=lucario.mesh.position,start=lucarioNearestPatrolNode(p.x,p.z);
+  if(start<0)return false;
+  const actors=lucarioActorPositions(),target=lucarioTarget(slot,lucarioRoute.targetIdx,actors);
+  const nodes=findLucarioPath(start,target,actors);if(nodes.length<2)return false;
+  const path=[{x:p.x,y:groundHeight(p.x,p.z),z:p.z},...nodes],m=measurePath(path);
+  lucarioRoute={slot,path,cumDist:m.cumDist,totalDist:m.totalDist,distance:0,targetIdx:target,lastPlan:now,lastTick:now};
+  return true;
+}
+function distanceToSegment(px,pz,ax,az,bx,bz){
+  const dx=bx-ax,dz=bz-az,l=dx*dx+dz*dz,u=l?THREE.MathUtils.clamp(((px-ax)*dx+(pz-az)*dz)/l,0,1):0;
+  return Math.hypot(px-(ax+u*dx),pz-(az+u*dz));
+}
+function replanLucarioAroundActors(now){
+  const r=lucarioRoute;if(now-r.lastPlan<LUCARIO_REPLAN_MS||(!r.waiting&&r.path.length<2))return;
+  const actors=lucarioActorPositions(),p=lucario.mesh.position;
+  const next=r.path.length>1?samplePathPoint(r.path,r.cumDist,r.totalDist,Math.min(r.totalDist,r.distance+2.2)):p;
+  const blocked=r.waiting||actors.some(a=>distanceToSegment(a.x,a.z,p.x,p.z,next.x,next.z)<a.r+.35);
+  if(!blocked){r.lastPlan=now;return;}
+  const start=lucarioNearestPatrolNode(p.x,p.z);if(start<0){r.lastPlan=now;return;}
+  const detour=findLucarioPath(start,r.targetIdx,actors);r.lastPlan=now;
+  if(detour.length<2){r.waiting=true;return;}
+  const path=[{x:p.x,y:groundHeight(p.x,p.z),z:p.z},...detour],m=measurePath(path);
+  Object.assign(r,{path,cumDist:m.cumDist,totalDist:m.totalDist,distance:0,waiting:false});
+}
+function walkLucario(t){
+  const nodes=catNav.nodes;
+  if(sceneId!==HOME||!lucario.mesh.visible||lucarioPatrolNodes.length<2||!nodes.length){lucario.setPose("idle");return;}
+  const now=performance.now();
+  if(lucarioInteraction){
+    if(now<lucarioInteraction.until){lucario.setPose(lucarioInteraction.action==="aura"?"aura":"pet");lucarioRoute.lastTick=now;return;}
+    lucarioPausedMs+=Math.max(0,t-lucarioInteraction.startedAt);lucarioInteraction=null;lucarioRoute.lastTick=now;
+  }
+  const slot=Math.floor(Math.max(0,t-lucarioPausedMs)/LUCARIO_LEG_MS);
+  if(slot!==lucarioRoute.slot&&!planLucarioRoute(slot,now)){lucario.setPose("idle");lucarioRoute.lastTick=now;return;}
+  replanLucarioAroundActors(now);
+  if(lucarioRoute.waiting||lucarioRoute.path.length<2){lucario.setPose("idle");return;}
+  const dt=Math.min(.08,Math.max(0,(now-lucarioRoute.lastTick)/1000));lucarioRoute.lastTick=now;
+  if(lucarioRoute.distance>=lucarioRoute.totalDist){lucario.setPose("idle");return;}
+  lucarioRoute.distance=Math.min(lucarioRoute.totalDist,lucarioRoute.distance+dt*LUCARIO_SPEED);
+  const p=samplePathPoint(lucarioRoute.path,lucarioRoute.cumDist,lucarioRoute.totalDist,lucarioRoute.distance);
+  lucario.mesh.position.set(p.x,groundHeight(p.x,p.z),p.z);
+  lucario.setDirection(p.dirX,p.dirZ);lucario.setPose("walk");
+}
+function nearLucario(){
+  return sceneId===HOME&&lucario.mesh.visible&&!gamePaused&&mySeat<0&&!wall.isOpen()&&!nearBoard()&&
+    Math.hypot(pos.x-lucario.mesh.position.x,pos.z-lucario.mesh.position.z)<LUCARIO_NEAR;
+}
+function interactLucario(action){
+  if(!nearLucario()||(lucarioInteraction&&performance.now()<lucarioInteraction.until))return;
+  lucario.setDirection(pos.x-lucario.mesh.position.x,pos.z-lucario.mesh.position.z);
+  lucarioInteraction={action,startedAt:roomNow(),until:performance.now()+(action==="aura"?2400:1900)};
+  lucario.setPose(action==="aura"?"aura":"pet");
+  const phrases=action==="aura"
+    ?["Lucario fecha os olhos. Uma aura azul envolve vocês por um instante.","Ele parece perceber algo tranquilo na sua aura.","Por um momento, vocês conseguem se entender sem palavras."]
+    :["Lucario abaixa a cabeça, aceitando o carinho.","Lucario parece gostar da sua companhia.","Ele fecha os olhos e solta um pequeno suspiro satisfeito."];
+  showBubble(lucario.mesh,phrases[Math.floor(Math.random()*phrases.length)],false,1800);
+}
+const lucarioPrompt=Object.assign(document.createElement("div"),{id:"lucario-prompt"});
+Object.assign(lucarioPrompt.style,{position:"fixed",transform:"translate(-50%,-100%)",zIndex:"4",display:"none",gap:"6px",whiteSpace:"nowrap"});
+const makeLucarioAction=(key,label,action)=>{
+  const button=Object.assign(capyPrompt.cloneNode(false),{id:"",type:"button"});
+  button.innerHTML=MOBILE?label:`<kbd>${key}</kbd> ${label}`;
+  button.addEventListener("click",e=>{interactLucario(action);e.currentTarget.blur();});
+  return button;
+};
+lucarioPrompt.append(makeLucarioAction("E","fazer carinho","pet"),makeLucarioAction("R","sentir aura","aura"));
+document.body.append(lucarioPrompt);
+function updateLucario(){
+  if(sceneId!==HOME){lucario.mesh.visible=false;lucarioGroundShadow.visible=false;lucarioPrompt.style.display="none";return;}
+  walkLucario(roomNow());lucario.update(performance.now());
+  lucario.mesh.rotation.set(camera.rotation.x*.5,0,0);
+  const{x,y,z}=lucario.mesh.position;
+  lucarioGroundShadow.visible=lucario.mesh.visible;
+  lucarioGroundShadow.position.set(x,y+.002,z);
+  lucarioGroundShadow.material.opacity = lucarioInteraction?.action === "aura" ? 0.22 : 0.35;
+  lucario.mesh.castShadow=true;
+  lucario.aura.position.set(x,y+.08,z);
+  const show=nearLucario()&&!typing()&&!bubbles.has(lucario.mesh);
+  lucarioPrompt.style.display=show?"flex":"none";
+  if(show){_v.set(x,y+4.2,z).project(camera);lucarioPrompt.style.left=`${(_v.x*.5+.5)*innerWidth}px`;lucarioPrompt.style.top=`${(-_v.y*.5+.5)*innerHeight}px`;}
+}
+
 // Pick at most one closest animal in interaction range so prompts and E never collide.
 function closestAnimal(maxDistance = Infinity) {
   // the capybara and the cats are the town's
   if (sceneId !== HOME || mySeat >= 0 || nearBoard()) return null;
   let best = null;
   let bestDist = maxDistance;
+  const lucarioDist = Math.hypot(pos.x - lucario.mesh.position.x, pos.z - lucario.mesh.position.z);
+  if (nearLucario() && lucarioDist < bestDist) { best = { kind: "lucario" }; bestDist = lucarioDist; }
   const capyDist = Math.hypot(pos.x - capy.mesh.position.x, pos.z - capy.mesh.position.z);
   if (capyDist < CAPY_NEAR && capyDist < bestDist) {
     best = { kind: "capy" };
@@ -4987,6 +5175,7 @@ function useWorld(id) {
   if (id === HOME) {
     lake?.group.removeFromParent();
     scene.add(lobbyRoot);
+    if (catNav.nodes.length) placeLucarioWalk();
     const w = lobbyWorld;
     townMeshes = w ? w.meshes : [];
     if (w) townBox = w.box;
@@ -5003,6 +5192,9 @@ function useWorld(id) {
       applyLook(currentLook);
     }
     lobbyRoot.removeFromParent();
+    lucario.mesh.visible = false;
+    lucarioGroundShadow.visible = false;
+    lucarioPrompt.style.display = "none";
     pondBox = null;
     if (lake) {
       scene.add(lake.group);
@@ -5201,6 +5393,7 @@ function doE(action = eAction()) {
   else if (action === "wall") wall.show();
   else if (action === "capy") feedCapy();
   else if (action === "cat") feedCat(nearCat());
+  else if (action === "lucario") interactLucario("pet");
   else if (action === "stand" || action === "sit") toggleSit();
 }
 addEventListener("keydown", (e) => {
@@ -5427,6 +5620,7 @@ function loop() {
   updatePortalHint();
   updateFishing();
   updateCats();
+  updateLucario();
   updateOcclusion();
   // facing the camera, tilted only halfway (the shadow looks like a standing body)
   sprite.rotation.set(camera.rotation.x * 0.5, 0, 0);
@@ -5440,7 +5634,7 @@ function loop() {
   sprite.castShadow = !riding;
   const movers = [...others.values()].filter((o) => !isRideSeat(o.seat)).map((o) => o.mesh);
   updateShadowLamps(sprite.position, dt); // which lamps cast a shadow: the nearest ones
-  updateLampShadows([...(riding ? [] : [sprite]), ...(sceneId === HOME ? [capy.mesh] : []), ...movers]); // not the cats or the owls (outOfLampShadows)
+  updateLampShadows([...(riding ? [] : [sprite]), ...(sceneId === HOME ? [capy.mesh, lucario.mesh] : []), ...movers]); // not the cats or the owls (outOfLampShadows)
   renderer.render(scene, camera);
   updateNameTags();
   updateBubbles();
