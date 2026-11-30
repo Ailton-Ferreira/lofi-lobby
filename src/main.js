@@ -4196,6 +4196,8 @@ function connect() {
     else if (m.t === "note-edit") wall.onNoteEdited(m.note);
     else if (m.t === "note-del") wall.onNoteDeleted(m.id, m.total);
     else if (m.t === "note-like") wall.onNoteLiked(m.id, m.likes);
+    else if (m.t === "note-reply") wall.onNoteReply(m.noteId, m.reply, m.replies);
+    else if (m.t === "note-reply-del") wall.onNoteReplyDeleted(m.noteId, m.replyId, m.replies);
     else if (m.t === "capy") capyWasFed(m);
     else if (m.t === "stone") stoneThrown(m);
     else if (m.t === "emote") emoteReceived(m);
