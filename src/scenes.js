@@ -21,6 +21,12 @@ export const SCENES = {
       { box: { minX: 12.8, maxX: 19.2, minZ: 37, maxZ: 60 }, to: "lobby", arrive: { x: 0, z: -42, dir: "down" } },
     ],
   },
+  cabana: {
+    name: "Cabana do Lago",
+    spawn: { x: 0, z: 6.3 },
+    indoor: true,
+    portals: [], // entered & exited via E at the wooden cabin door
+  },
 };
 
 export const HOME = "lobby";

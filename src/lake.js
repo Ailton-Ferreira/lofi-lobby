@@ -11,6 +11,7 @@ import {
   MAP, ROWS, COLS, T, BOUNDS, WATER_Y, PIER_Y, CLIFF_H, FALLS, ATLAS,
   kind, cx, cz, groundTile, lakeLayout, createBlocker, TABLE_BENCH,
 } from "./lake-layout.js";
+import { createCabinExterior } from "./lake-cabin.js";
 
 const BED_Y = WATER_Y - 0.7; // the lake's floor, seen through the water
 const RIVER_Y = CLIFF_H - 0.45; // the river on the cliff top, feeding the falls
@@ -418,6 +419,13 @@ export function createLake(kit) {
   group.add(swing);
   seatBoxes.push(boxOf(swing));
 
+  // ---- lakeside wooden cabin on the south-west shore ----
+  const cabinExt = createCabinExterior();
+  cabinExt.group.position.set(layout.cabin.x, 0, layout.cabin.z);
+  cabinExt.group.scale.setScalar(layout.cabin.scale);
+  group.add(cabinExt.group);
+  seatBoxes.push(boxOf(cabinExt.group));
+
   const blocked = createBlocker(layout);
   const box = new THREE.Box3(V(BOUNDS.minX, BED_Y, BOUNDS.minZ), V(BOUNDS.maxX, CLIFF_H, BOUNDS.maxZ));
   // fireflies over the shore and the water by the pier
@@ -431,16 +439,19 @@ export function createLake(kit) {
     blocked,
     fireflies,
     board,
+    cabinDoor: layout.cabin.door,
     seats: layout.seats.map((b) => ({ ...b, y: 0 })), // { x, y, z, face }: two seats each, as main.js's benches
     seatBoxes,
     // night: 0 by day, 1 at night; swingBusy: someone sits on it, so it holds still
     update(t, night, swingBusy) {
       for (const m of glowing) m.emissiveIntensity = 0.55 - 0.4 * night;
+      cabinExt.update(t, night);
       for (const tex of falls) tex.offset.y = t * 0.9; // pouring down
       for (const tex of foams) tex.offset.x = Math.sin(t * 0.7) * 0.15; // churning
       seat.rotation.x = swingBusy ? seat.rotation.x * 0.9 : Math.sin(t * 1.3) * 0.06;
     },
     dispose() {
+      cabinExt.dispose();
       group.removeFromParent();
       group.traverse((o) => o.isInstancedMesh && o.dispose());
       own.forEach((x) => x.dispose?.());

@@ -91,7 +91,7 @@ const MAX_PLAYERS = 100;
 // wall and the radio are the same everywhere, which is why the scenes are not separate objects.
 const roomOf = (p) => (ROOMS.includes(p?.room) ? p.room : HOME); // a socket from before scenes has none: the town
 const historyKey = (room) => (room === HOME ? "chat" : "chat:" + room);
-const SCENE_SEATS = { lago: 14 }; // the swing, two benches and two picnic tables (src/lake-layout.js)
+const SCENE_SEATS = { lago: 14, cabana: 7 }; // Lago: swing/benches/tables; Cabana: 2 sofas + 2 floor cushions
 const seatsIn = (room) => (room === HOME ? MAX_SEATS : SCENE_SEATS[room] | 0);
 const TOWN_ONLY = ["capy", "cat"]; // the capybara and the cats live in the town (stones and fishing: any water)
 const MAX_BYTES = 1024;

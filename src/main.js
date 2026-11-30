@@ -9,7 +9,9 @@ import { addSitFrames, sitFramePos } from "./ground-sit.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
 import { createLake } from "./lake.js";
-import { cellAt as lakeCellAt } from "./lake-layout.js";
+import { cellAt as lakeCellAt, lakeLayout } from "./lake-layout.js";
+import { createCabinInterior } from "./lake-cabin.js";
+import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
 import "./scenes.css";
 import { createOwl } from "./owl.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
@@ -823,6 +825,7 @@ const BENCH_SPOTS = [
 ];
 // Where a seat is, and which way the sitter looks (null if that bench doesn't exist)
 function seatSpot(id) {
+  if (sceneId === "cabana") return CABIN_INTERIOR.seats[id] || null;
   if (isRideSeat(id) && sceneId !== HOME) return null; // the rides are the town's
   // a carousel horse: where it is right now, by the room's clock
   if (isCarouselSeat(id)) return fairPlaced ? carouselSeat(id - CAROUSEL.firstSeat, roomNow(), carousel.root.position.y) : null;
@@ -1132,6 +1135,18 @@ function applyLook(look) {
   const t = look.daylight;
   dayAmount = t;
   sun.position.copy(look.sunPos);
+  if (SCENES[sceneId]?.indoor) {
+    scene.background.set("#120b08");
+    scene.fog.color.copy(scene.background);
+    scene.fog.near = 60;
+    scene.fog.far = 160;
+    skyLight.color.set("#ffe6c8");
+    skyLight.groundColor.set("#362013");
+    skyLight.intensity = Math.max(0.65, look.skyIntensity * 0.72);
+    sun.color.set("#ffdfa8");
+    sun.intensity = 0.25 + 0.3 * t;
+    return;
+  }
   scene.background.copy(look.background);
   // overcast: by day the rain greys the sky; at night it only dims a little
   const overcast = rainAmount * t;
@@ -1459,7 +1474,7 @@ function updateRain(dt) {
     applyWet();
   }
   if (isRaining) prepareWet();
-  rainMesh.visible = splashMesh.visible = rainAmount > 0;
+  rainMesh.visible = splashMesh.visible = rainAmount > 0 && !SCENES[sceneId].indoor;
   if (!rainMesh.visible) return;
   rainUniforms.uOpacity.value = 0.45 * rainAmount;
   rainUniforms.uColor.value.copy(RAIN_NIGHT).lerp(RAIN_DAY, dayAmount);
@@ -1572,7 +1587,7 @@ let firefliesPlaced = false;
 // In a ring around the pond, on land, at about knee to head height.
 function placeFireflies() {
   // the town's are around the pond; the lake's over its shore
-  const area = sceneId === HOME ? pondBox : lake?.fireflies;
+  const area = sceneId === HOME ? pondBox : sceneId === "lago" ? lake?.fireflies : null;
   if (!area) return;
   const { min, max } = area;
   const m = FIREFLIES.margin;
@@ -1589,7 +1604,7 @@ function placeFireflies() {
 }
 function updateFireflies() {
   const opacity = THREE.MathUtils.clamp(1 - dayAmount * 2, 0, 1) * (1 - rainAmount);
-  fireflyMesh.visible = firefliesPlaced && opacity > 0.01;
+  fireflyMesh.visible = firefliesPlaced && !SCENES[sceneId].indoor && opacity > 0.01;
   if (!fireflyMesh.visible) return;
   const t = waterUniforms.uTime.value;
   fireflyUniforms.uOpacity.value = opacity;
@@ -2369,6 +2384,7 @@ const MAX_STEP = 1.2; // height difference it can climb
 const POST_RADIUS = 1.1;
 function isFree(x, z, currentY) {
   // other scenes are flat, with their own obstacles (no raycasts)
+  if (sceneId === "cabana") return isCabinInteriorFree(x, z, BODY_RADIUS * 0.8);
   if (sceneId !== HOME) return !!lake && !lake.blocked(x, z, BODY_RADIUS * 0.8);
   if (
     x < townBox.min.x ||
@@ -2735,7 +2751,7 @@ function setFeet(feet, x, y, z) {
     if (occlusionRay.intersectBox(box, _hit)) margin = Math.min(margin, Math.max(0, feet.distanceTo(_hit) - 0.1));
   }
   // (the same for the candles on the grass, which are small and low)
-  for (const [thing, halfWidth] of sceneId === HOME ? [[board, 5], [candles, 1.6]] : lake ? [[lake.board, 5]] : []) {
+  for (const [thing, halfWidth] of sceneId === HOME ? [[board, 5], [candles, 1.6]] : sceneId === "lago" && lake ? [[lake.board, 5]] : []) {
     const behind = thing.position.z - z;
     if (behind > 0 && Math.abs(x - thing.position.x) < halfWidth)
       margin = Math.max(0, Math.min(margin, behind * _toCam.z - 0.3));
@@ -2834,7 +2850,7 @@ try {
 // a saved spot can be invalid if the town changed: check it once the town exists
 let savedPosChecked = false;
 function checkSavedPosition() {
-  if (savedPosChecked || (!townMeshes.length && !waterMeshes.size)) return;
+  if (savedPosChecked || (!townMeshes.length && !waterMeshes.size && sceneId !== "cabana")) return;
   savedPosChecked = true;
   // judged at the ground height of each spot (unknown when restoring). The saved spot can be a
   // hair inside a lamp post or the pond edge (movement is checked one axis at a time), so look
@@ -3103,6 +3119,10 @@ function nearestFreeSeat() {
     const d = Math.hypot(s.x - pos.x, s.z - pos.z);
     if (d < bestD && !seatTaken(id)) (best = id), (bestD = d);
   };
+  if (sceneId === "cabana") {
+    for (let id = 0; id < CABIN_INTERIOR.seats.length; id++) consider(id);
+    return best;
+  }
   for (let id = 0; id < benches.length * SEATS_PER_BENCH; id++) consider(id);
   for (let i = 0; i < CAROUSEL.seats; i++) consider(CAROUSEL.firstSeat + i);
   for (let i = 0; i < WHEEL.seats; i++) consider(WHEEL.firstSeat + i);
@@ -3133,10 +3153,10 @@ function standUp(notify = true, way = null) {
   if (s) {
     const [fx, fz] = FACING[s.dir];
     // walking toward the other seat (across the bench) gets you off its front instead
-    if (way && way[0] * fz * side - way[1] * fx * side > 0.7 * Math.hypot(way[0], way[1])) (way = null), (dir = s.dir);
+    if (sceneId !== "cabana" && way && way[0] * fz * side - way[1] * fx * side > 0.7 * Math.hypot(way[0], way[1])) (way = null), (dir = s.dir);
     const front = way ? Math.atan2(way[1], way[0]) : Math.atan2(fz, fx);
     const ground = groundHeight(s.x, s.z);
-    search: for (let d = 2.4; d <= 7; d += 0.4)
+    search: for (let d = sceneId === "cabana" ? 1.4 : 2.4; d <= 7; d += 0.4)
       for (let i = 0; i < 16; i++) {
         // that way first, then alternating to each side, the opposite way last
         const a = front + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 8);
@@ -3241,7 +3261,7 @@ addEventListener("keydown", (e) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
   const k = e.key.toLowerCase();
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && k === "q") cycleHold();
-  if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && k === "e") (mySeat >= 0 || (!nearBoard() && !nearCapy() && !nearCat())) && toggleSit();
+  if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && k === "e") (mySeat >= 0 || (!cabinDoorAction() && !nearBoard() && !nearCapy() && !nearCat())) && toggleSit();
   // a quick tap on a move key can end before the next frame: stand up right away
   if (!typing && !gamePaused && mySeat >= 0 && !strappedIn() && MOVE_KEYS[k]) {
     dir = MOVE_KEYS[k];
@@ -3972,7 +3992,7 @@ const _v = new THREE.Vector3();
 // "press E to sit" over the nearest free seat, while you're close enough to take it
 const sitPrompt = document.querySelector("#sit-prompt");
 sitPrompt.addEventListener("click", (e) => {
-  toggleSit();
+  doE(sitPrompt.dataset.action || "sit");
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 // The roller coaster's countdown over its station, for whoever is near it or riding: the seconds left
@@ -3994,11 +4014,29 @@ function updateCoasterSign() {
   coasterSign.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   coasterSign.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
-function updateSitPrompt(seat) {
-  const s = seat >= 0 && !gamePaused && !typing() && !nearBoard() && !nearCapy() && !nearCat() ? seatSpot(seat) : null;
-  sitPrompt.hidden = !s;
-  if (!s) return;
-  _v.set(s.x, s.y + 5.2, s.z).project(camera); // above a standing trainer's name tag
+function updateSitPrompt(action, seat) {
+  if (gamePaused || typing() || travelling) return void (sitPrompt.hidden = true);
+  let target = null,
+    label = "";
+  if (action === "enter-cabin" && lake?.cabinDoor) {
+    target = { x: lake.cabinDoor.x, y: 4.4, z: lake.cabinDoor.z - 1.2 };
+    label = "enter";
+  } else if (action === "exit-cabin") {
+    target = { x: CABIN_INTERIOR.entry.x, y: 4.2, z: CABIN_INTERIOR.entry.z + 0.6 };
+    label = "leave";
+  } else if (action === "sit" && seat >= 0 && !nearBoard() && !nearCapy() && !nearCat()) {
+    const s = seatSpot(seat);
+    if (s) {
+      target = { x: s.x, y: s.y + 5.2, z: s.z };
+      label = "sit";
+    }
+  }
+  sitPrompt.hidden = !target;
+  if (!target) return;
+  const html = `<span class="key">press <kbd>E</kbd> to ${label}</span><span class="tap">tap to ${label}</span>`;
+  if (sitPrompt.innerHTML !== html) sitPrompt.innerHTML = html;
+  sitPrompt.dataset.action = action;
+  _v.set(target.x, target.y, target.z).project(camera);
   sitPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   sitPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
@@ -4232,7 +4270,7 @@ wallPrompt.innerHTML = MOBILE ? "tap to read the wall" : "<kbd>E</kbd> read the 
 wallPrompt.addEventListener("click", () => wall.show());
 document.body.append(wallPrompt);
 // the town's board, or the lake's (the same wall: notes are the town's, read from anywhere)
-const boardHere = () => (sceneId === HOME ? board : lake?.board);
+const boardHere = () => (sceneId === HOME ? board : sceneId === "lago" ? lake?.board : null);
 const nearBoard = () => {
   const b = boardHere();
   return !!b && Math.hypot(pos.x - b.position.x, pos.z - b.position.z - 1) < wall.NEAR;
@@ -4327,7 +4365,7 @@ function pondDistance(x, z) {
   return Math.hypot(dx, dz);
 }
 // Water at (x, z)? The town asks its meshes; the lake reads its map (no raycast), and its pier is floor.
-const wetAt = (x, z) => (sceneId === HOME ? isWater(x, z) : !!lake && lakeCellAt(x, z) === "~");
+const wetAt = (x, z) => (sceneId === HOME ? isWater(x, z) : sceneId === "lago" && !!lake && lakeCellAt(x, z) === "~");
 // The lake's shore is no box: how far the water is from (x, z) going that way, Infinity past `max`.
 function lakeWaterAhead(x, z, fx, fz, max) {
   for (let d = 0.2; d <= max; d += 0.2) if (wetAt(x + fx * d, z + fz * d)) return d;
@@ -4348,7 +4386,7 @@ function lakeWaterWay(x, z, max, face) {
   return best;
 }
 const nearPond = () =>
-  !gamePaused && (sceneId === HOME ? pondDistance(pos.x, pos.z) < STONE_NEAR : !!lake && !!lakeWaterWay(pos.x, pos.z, STONE_NEAR, dir));
+  !gamePaused && (sceneId === HOME ? pondDistance(pos.x, pos.z) < STONE_NEAR : sceneId === "lago" && !!lake && !!lakeWaterWay(pos.x, pos.z, STONE_NEAR, dir));
 // Toward the middle of the pond: the first touch a little past the water's edge, then up to four
 // skips, each shorter, bending a little, while they stay on the water. The last touch is where it sinks.
 function planThrow(x, z) {
@@ -4440,6 +4478,14 @@ function updateWallPrompt() {
 // again). The lake is built the first time you go there, and kept the same way. Each scene is
 // its own room on the server, so its chat and its players are its own.
 let lake = null;
+let cabin = null;
+const CABIN_DOOR_RETURN = lakeLayout().cabin.door;
+const CABIN_OCCLUDE_BOXES = CABIN_INTERIOR.obstacles
+  .filter((o) => o.id === "sofa-main" || o.id === "sofa-side" || o.id === "hearth" || o.id === "tv-stand")
+  .map((o) => new THREE.Box3(
+    new THREE.Vector3(o.x - o.w / 2, 0, o.z - o.d / 2),
+    new THREE.Vector3(o.x + o.w / 2, o.id === "hearth" ? 6 : 2.8, o.z + o.d / 2),
+  ));
 let townKit = null; // pieces of the town the lake reuses (its pine, its flower)
 let lobbyWorld = null; // the town's collision data, kept while you're elsewhere
 // the town finished loading (prepareTown): keep its collision data; if you're not there, step back out
@@ -4500,6 +4546,7 @@ function useWorld(id) {
   benchBoxes.length = 0;
   if (id === HOME) {
     lake?.group.removeFromParent();
+    cabin?.group.removeFromParent();
     scene.add(lobbyRoot);
     const w = lobbyWorld;
     townMeshes = w ? w.meshes : [];
@@ -4510,11 +4557,21 @@ function useWorld(id) {
     pondBox = w ? w.pond : null;
     w?.benches.forEach((b) => benches.push(b));
     w?.benchBoxes.forEach((b) => benchBoxes.push(b));
+  } else if (id === "cabana") {
+    lobbyRoot.removeFromParent();
+    lake?.group.removeFromParent();
+    pondBox = null;
+    if (!cabin) cabin = createCabinInterior();
+    scene.add(cabin.group);
+    townMeshes = [];
+    const b = CABIN_INTERIOR.bounds;
+    townBox = new THREE.Box3(new THREE.Vector3(b.minX, 0, b.minZ), new THREE.Vector3(b.maxX, CABIN_INTERIOR.wallH, b.maxZ));
+    CABIN_OCCLUDE_BOXES.forEach((box) => benchBoxes.push(box));
   } else {
+    cabin?.group.removeFromParent();
     // built once the town is loaded: it borrows the town's pieces
     if (!lake && lobbyWorld) {
       lake = createLake(lakeKit());
-      applyLook(currentLook);
     }
     lobbyRoot.removeFromParent();
     pondBox = null;
@@ -4527,6 +4584,7 @@ function useWorld(id) {
       lake.seatBoxes.forEach((b) => benchBoxes.push(b));
     } else townMeshes = [];
   }
+  applyLook(currentLook);
   markLampShadowsStale(); // what the lamps light is another scene's now
   surfaceCache.clear(); // the rain's landing spots were the other scene's
   firefliesPlaced = false;
@@ -4641,7 +4699,7 @@ function waterY(x, z) {
  * @returns {{x: number, z: number, d: number, face: string, seat: number} | null} d: distance to the pond's box
  */
 function fishSpot() {
-  if (sceneId === HOME ? !pondBox : !lake) return null;
+  if (sceneId === "cabana" || (sceneId === HOME ? !pondBox : !lake)) return null;
   const s = mySeat >= 0 ? seatSpot(mySeat) : null;
   const x = s ? s.x : pos.x,
     z = s ? s.z : pos.z,
@@ -4685,19 +4743,28 @@ const seatDistance = (id) => {
   return s ? Math.hypot(s.x - pos.x, s.z - pos.z) : Infinity;
 };
 
+function cabinDoorAction() {
+  if (travelling || mySeat >= 0) return null;
+  if (sceneId === "lago" && lake?.cabinDoor && Math.hypot(pos.x - lake.cabinDoor.x, pos.z - lake.cabinDoor.z) < 3.6) return "enter-cabin";
+  if (sceneId === "cabana" && Math.hypot(pos.x - CABIN_INTERIOR.entry.x, pos.z - CABIN_INTERIOR.entry.z) < CABIN_INTERIOR.exitRange) return "exit-cabin";
+  return null;
+}
+
 let eNow = null;
 /**
- * What E does right now: the line if it is out, standing up if seated, then the wall, the closest
- * animal (capybara or cat), and last the pond's edge or the free seat, whichever is closer.
+ * What E does right now: the line if it is out, standing up if seated, the cabin doorway,
+ * then the wall, the closest animal (capybara or cat), and last the pond's edge or the free seat.
  * Only that action's prompt shows.
  * @param {number} [seat] nearest free seat, if already known this frame
- * @returns {"fish" | "stand" | "wall" | "capy" | "cat" | "cast" | "sit" | null}
+ * @returns {"fish" | "stand" | "enter-cabin" | "exit-cabin" | "wall" | "capy" | "cat" | "cast" | "sit" | null}
  */
 function eAction(seat = nearestFreeSeat()) {
-  if (gamePaused || wall.isOpen()) return null;
+  if (gamePaused || wall.isOpen() || travelling) return null;
   const p = fishing.phase();
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
+  const door = cabinDoorAction();
+  if (door) return door;
   if (nearBoard()) return "wall";
   const animal = closestAnimal();
   if (animal) return animal.kind;
@@ -4708,6 +4775,8 @@ function eAction(seat = nearestFreeSeat()) {
 /** Runs an action from eAction (E, a prompt or the fish button). */
 function doE(action = eAction()) {
   if (action === "fish") fishing.press();
+  else if (action === "enter-cabin") travel({ to: "cabana", arrive: CABIN_INTERIOR.entry });
+  else if (action === "exit-cabin") travel({ to: "lago", arrive: { x: CABIN_DOOR_RETURN.x, z: CABIN_DOOR_RETURN.z + 0.6, dir: "down" } });
   else if (action === "cast") fishSpot() && fishing.choose(castHere);
   else if (action === "wall") wall.show();
   else if (action === "capy") feedCapy();
@@ -4737,7 +4806,7 @@ let fishRestored = false;
 function updateFishing() {
   const now = Date.now();
   let s = fishing.spot();
-  if (!fishRestored && savedPosChecked && (sceneId === HOME ? pondBox : lake)) {
+  if (!fishRestored && savedPosChecked && (sceneId === HOME ? pondBox : sceneId === "lago" ? lake : cabin)) {
     fishRestored = true;
     if (s && s.seat >= 0 && seatSpot(s.seat)) sit(s.seat);
     else if (s && isFree(s.x, s.z, topHeight(s.x, s.z))) pos.set(s.x, topHeight(s.x, s.z), s.z), (dir = s.face);
@@ -4891,12 +4960,20 @@ function loop() {
   if (running && GENDER === "male") sprite.position.y -= 0.8;
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
   shadow.visible = mySeat < 0; // would float under the hanging feet
-  camera.position.set(pos.x + slide.x, pos.y + 38, pos.z + 42 + slide.z);
-  camera.lookAt(pos.x + slide.x, pos.y + 1, pos.z + slide.z);
+  if (sceneId === "cabana") {
+    const cx = THREE.MathUtils.clamp((pos.x + slide.x) * 0.45, -4.5, 4.5);
+    const cz = THREE.MathUtils.clamp((pos.z + slide.z) * 0.45, -3, 3.5);
+    camera.position.set(cx, pos.y + 22, cz + 24);
+    camera.lookAt(cx, pos.y + 1.4, cz - 0.8);
+  } else {
+    camera.position.set(pos.x + slide.x, pos.y + 38, pos.z + 42 + slide.z);
+    camera.lookAt(pos.x + slide.x, pos.y + 1, pos.z + slide.z);
+  }
   updateCapy();
   owl.update(performance.now(), pos);
   owl.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
-  if (sceneId !== HOME) lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1));
+  if (sceneId === "lago") lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1));
+  else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount);
   updatePortalHint();
   updateFishing();
   updateCats();
@@ -4917,7 +4994,7 @@ function loop() {
   renderer.render(scene, camera);
   updateNameTags();
   updateBubbles();
-  updateSitPrompt(eNow === "sit" ? freeSeat : -1);
+  updateSitPrompt(eNow, freeSeat);
   updateCoasterSign();
   updateWallPrompt();
   updateStonePrompt();

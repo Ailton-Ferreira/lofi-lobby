@@ -175,6 +175,18 @@ export function lakeLayout(seed = 20261127) {
       if (inside && rnd() < 0.08) continue;
       pines.push({ x: cx(c) + (rnd() - 0.5) * 1.2, z: cz(r) + (rnd() - 0.5) * 1.2, s: 0.95 + rnd() * 0.3, rot: rnd() * Math.PI * 2, r: 1.4 });
     }
+  // Lakeside wooden cabin on the south-west grassy shore, clear of both picnic tables and the south pines
+  const cabin = {
+    x: -8.8,
+    z: 24.4,
+    boxX: -8.8,
+    boxZ: 25.3,
+    w: 9.8,
+    d: 9.8,
+    scale: 0.82,
+    door: { x: -8.8, z: 31.3 },
+  };
+  const insideCabin = (p) => Math.abs(p.x - cabin.boxX) < cabin.w / 2 + 1.1 && Math.abs(p.z - cabin.boxZ) < cabin.d / 2 + 1.4;
   // rocks: on the shore, and a few in the water under the cliff
   const rocks = [];
   const lilies = [];
@@ -184,7 +196,10 @@ export function lakeLayout(seed = 20261127) {
     for (let c = 0; c < COLS; c++) {
       const k = kind(c, r);
       if (shore(c, r)) {
-        if (rnd() < 0.35) rocks.push({ ...at(c, r, (rnd() - 0.5) * 1.6, (rnd() - 0.5) * 1.6), s: 0.6 + rnd() * 0.6, rot: rnd() * 6, r: 0.9 });
+        if (rnd() < 0.35) {
+          const rock = { ...at(c, r, (rnd() - 0.5) * 1.6, (rnd() - 0.5) * 1.6), s: 0.6 + rnd() * 0.6, rot: rnd() * 6, r: 0.9 };
+          if (!insideCabin(rock)) rocks.push(rock);
+        }
         const n = Math.floor(rnd() * 3);
         for (let i = 0; i < n; i++) cattails.push({ ...at(c, r, (rnd() - 0.5) * 2.6, (rnd() - 0.5) * 2.6), h: 1.4 + rnd() * 0.8 });
       } else if (k === "~") {
@@ -192,10 +207,11 @@ export function lakeLayout(seed = 20261127) {
         if (r === 2 && rnd() < 0.3 && !FALLS.some(([a, b]) => c >= a && c <= b)) rocks.push({ ...at(c, r, 0, -0.8), s: 1 + rnd() * 0.5, rot: rnd() * 6, r: 0, wet: true });
         if (r > 3 && !nearPier && rnd() < 0.16) lilies.push({ ...at(c, r, (rnd() - 0.5) * 2, (rnd() - 0.5) * 2), s: 0.7 + rnd() * 0.5, rot: rnd() * 6 });
       } else if (k === "g" && r > 1 && rnd() < 0.3) {
-        flowers.push({ ...at(c, r, (rnd() - 0.5) * 2.4, (rnd() - 0.5) * 2.4), tint: Math.floor(rnd() * 3) });
+        const fl = { ...at(c, r, (rnd() - 0.5) * 2.4, (rnd() - 0.5) * 2.4), tint: Math.floor(rnd() * 3) };
+        if (!insideCabin(fl)) flowers.push(fl);
       }
     }
-  return { board, lamp, swing, tables, benches, seats, crates, roundTrees, pines, rocks, lilies, cattails, flowers };
+  return { board, lamp, swing, cabin, tables, benches, seats, crates, roundTrees, pines, rocks, lilies, cattails, flowers };
 }
 
 // Collision without raycasts: the tile under you (water and cliff are walls, the pier is floor),
@@ -210,6 +226,20 @@ export function createBlocker(layout, cell = 8) {
   layout.rocks.filter((r) => r.r > 0).forEach(add);
   add({ x: layout.lamp.x, z: layout.lamp.z, r: 0.9 });
   for (const b of [layout.board, layout.swing, ...layout.tables, ...layout.benches]) add({ ...b, box: true });
+  // Cabin footprint spans more than one grid cell, so register it directly in every cell it overlaps
+  const cab = layout.cabin;
+  if (cab) {
+    const cabBox = { x: cab.boxX, z: cab.boxZ, w: cab.w, d: cab.d, box: true };
+    const x0 = Math.floor((cabBox.x - cabBox.w / 2) / cell);
+    const x1 = Math.floor((cabBox.x + cabBox.w / 2) / cell);
+    const z0 = Math.floor((cabBox.z - cabBox.d / 2) / cell);
+    const z1 = Math.floor((cabBox.z + cabBox.d / 2) / cell);
+    for (let gx = x0; gx <= x1; gx++)
+      for (let gz = z0; gz <= z1; gz++) {
+        const key = `${gx},${gz}`;
+        (grid.get(key) || grid.set(key, []).get(key)).push(cabBox);
+      }
+  }
   const hits = (o, x, z, rad) =>
     o.box ? Math.abs(x - o.x) < o.w / 2 + rad && Math.abs(z - o.z) < o.d / 2 + rad : Math.hypot(o.x - x, o.z - z) < o.r + rad;
   return (x, z, rad) => {

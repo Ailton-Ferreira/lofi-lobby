@@ -156,6 +156,7 @@ test("from where you arrive you can walk to the pier's end, the board, the swing
     "swing": [layout.swing.x, layout.swing.z + 2.2],
     "picnic table": [layout.tables[0].x, layout.tables[0].z - 3.4],
     "other picnic table": [layout.tables[1].x, layout.tables[1].z - 3.4],
+    "cabin door": [layout.cabin.door.x, layout.cabin.door.z],
     "the way out": [cx(15.5), 38.5],
   };
   for (const [name, [x, z]] of Object.entries(spots)) assert.ok(can(snap(x), snap(z)), `can't reach the ${name}`);
