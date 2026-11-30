@@ -204,6 +204,64 @@ function createRetroTvScreen() {
   return { tex, drawFrame };
 }
 
+// Pixel-art monitor screen for the cabin PCs: a tiny "code editor" that scrolls.
+// One shared texture feeds every monitor, so all screens show the same frame.
+function createPcScreen() {
+  const cv = Object.assign(document.createElement("canvas"), { width: 32, height: 24 });
+  const c = cv.getContext("2d");
+  const tex = new THREE.CanvasTexture(cv);
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+
+  const WINDOWS = [
+    { x: 1, y: 2, w: 14, h: 9, bar: "#3d6ea5" },
+    { x: 17, y: 2, w: 14, h: 9, bar: "#7a5ba6" },
+    { x: 1, y: 13, w: 30, h: 9, bar: "#3d6ea5" },
+  ];
+  const CODE_COLORS = ["#7ee0a3", "#ffd479", "#8ecbff", "#ff9d9d", "#c9a7ff"];
+  const drawFrame = (t) => {
+    c.fillStyle = "#10161f";
+    c.fillRect(0, 0, 32, 24);
+    // taskbar
+    c.fillStyle = "#1b2634";
+    c.fillRect(0, 22, 32, 2);
+    c.fillStyle = "#e8b34c";
+    c.fillRect(1, 23, 1, 1);
+    c.fillRect(3, 23, 1, 1);
+    c.fillRect(5, 23, 1, 1);
+    const scroll = Math.floor(t * 3);
+    for (const win of WINDOWS) {
+      c.fillStyle = "#0a0f16";
+      c.fillRect(win.x, win.y, win.w, win.h);
+      c.fillStyle = win.bar;
+      c.fillRect(win.x, win.y, win.w, 2);
+      c.fillStyle = "#dfe7ef";
+      c.fillRect(win.x + 1, win.y + 1, 4, 1);
+      // scrolling "code" lines
+      for (let i = 0; i < 3; i++) {
+        const ly = win.y + 4 + i * 2;
+        if (ly + 1 >= win.y + win.h) continue;
+        const shift = (scroll + i * 3) % 8;
+        for (let s = 0; s < 4; s++) {
+          const lx = win.x + 1 + ((s * 4 + shift) % (win.w - 6));
+          const len = 2 + ((s + i + scroll) % 3);
+          c.fillStyle = CODE_COLORS[(s + i + scroll) % CODE_COLORS.length];
+          c.fillRect(lx, ly, len, 1);
+        }
+      }
+    }
+    // blinking cursor in the bottom window
+    if (Math.floor(t * 2) % 2 === 0) {
+      c.fillStyle = "#e8f0ff";
+      c.fillRect(4, 20, 1, 2);
+    }
+    tex.needsUpdate = true;
+  };
+  drawFrame(0);
+  return { tex, drawFrame };
+}
+
 // Cozy pixel-art fireplace flame sprite texture
 function flameTexture() {
   return pixelTex(16, 16, (c) => {
@@ -546,7 +604,7 @@ export function createCabinInterior() {
   group.add(makeBox(own, 11.4, 0.06, 8.6, matRug, 0.6, 0.03, -0.4, 0, 0, 0, false));
 
   // South exit doorway mat
-  group.add(makeBox(own, 3.2, 0.07, 1.5, matDoorMat, 0, 0.035, 7.2, 0, 0, 0, false));
+  group.add(makeBox(own, 3.2, 0.07, 1.5, matDoorMat, 0, 0.035, 9.3, 0, 0, 0, false));
 
   // Corner indoor potted tree (north-west corner)
   group.add(makeBox(own, 1.25, 1.15, 1.25, matPillowRust, -8.5, 0.58, -6.2));
@@ -782,12 +840,74 @@ export function createCabinInterior() {
   group.add(makeBox(own, 1.6, 0.36, 1.45, matPillowGold, 1.5, 0.21, -0.6, 0, 0.12, 0));
   group.add(makeBox(own, 1.6, 0.36, 1.45, matPillowTeal, 4.1, 0.21, -0.6, 0, -0.15, 0));
 
+  // ---- PC DESKS in the south wing (the cabin's LAN corner) ----
+  // One station per layout seat, built in a canonical pose (monitor on the -z
+  // edge, chair on +z) and rotated so the chair lands exactly on the seat
+  // spot: desks, monitors and collision boxes can never drift apart.
+  const pcSeats = CABIN_INTERIOR.seats.filter((s) => s.id.startsWith("pc-"));
+  let pcScreen = null;
+  if (pcSeats.length) {
+    pcScreen = createPcScreen();
+    keep(pcScreen.tex);
+    const matPcScreen = keep(new THREE.MeshBasicMaterial({ map: pcScreen.tex }));
+    const DESK_TOP = 0.78;
+    const CHAIR_D = 1.05; // chair -> desk center, along the facing direction
+    // local +z runs from the desk to the chair; FACE turns it toward seat.dir
+    const FACE = { up: 0, down: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 };
+    // desk center offset from the seat, per facing direction
+    const BACK = { up: [0, -CHAIR_D], down: [0, CHAIR_D], left: [-CHAIR_D, 0], right: [CHAIR_D, 0] };
+
+    for (const [i, s] of pcSeats.entries()) {
+      const station = new THREE.Group();
+      const ry = FACE[s.dir] ?? 0;
+      const [bx, bz] = BACK[s.dir] ?? BACK.up;
+      station.position.set(s.x + bx, 0, s.z + bz);
+      station.rotation.y = ry;
+      const chairMat = i % 2 ? matSofaCloth2 : matSofaCloth;
+      const DESK_W = 1.7; // along the wall
+      const DESK_D = 0.95;
+
+      // Plank top on trestle legs + cable channel along the front edge
+      station.add(makeBox(own, DESK_W, 0.16, DESK_D, matFloor, 0, DESK_TOP, 0));
+      for (const lx of [-DESK_W / 2 + 0.25, -DESK_W * 0.18, DESK_W * 0.18, DESK_W / 2 - 0.25]) {
+        station.add(makeBox(own, 0.22, DESK_TOP - 0.08, DESK_D - 0.1, matBark, lx, (DESK_TOP - 0.08) / 2, 0));
+      }
+      station.add(makeBox(own, DESK_W - 0.6, 0.12, 0.16, matDark, 0, DESK_TOP - 0.14, DESK_D / 2 - 0.06));
+
+      // Monitor on the wall edge: foot, chunky bezel, glowing code screen
+      station.add(makeBox(own, 0.5, 0.1, 0.3, matDark, 0, DESK_TOP + 0.11, -DESK_D / 2 + 0.18));
+      station.add(makeBox(own, 1.02, 0.68, 0.14, matMidGray, 0, DESK_TOP + 0.52, -DESK_D / 2 + 0.12));
+      const screen = new THREE.Mesh(keep(new THREE.PlaneGeometry(0.88, 0.54)), matPcScreen);
+      screen.position.set(0, DESK_TOP + 0.53, -DESK_D / 2 + 0.195);
+      station.add(screen);
+      // Keyboard & mouse on the desk front edge
+      station.add(makeBox(own, 0.62, 0.06, 0.24, matDark, 0, DESK_TOP + 0.11, 0.18));
+      station.add(makeBox(own, 0.2, 0.05, 0.16, matMidGray, 0.48, DESK_TOP + 0.1, 0.18));
+
+      // Office chair with wheels on the seat spot, facing the monitor
+      station.add(makeBox(own, 0.74, 0.14, 0.72, chairMat, 0, 0.5, CHAIR_D));
+      station.add(makeBox(own, 0.74, 0.85, 0.14, chairMat, 0, 0.95, CHAIR_D + 0.34));
+      station.add(makeBox(own, 0.5, 0.08, 0.5, matDark, 0, 0.42, CHAIR_D));
+      for (const [wx, wz] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]]) {
+        station.add(makeBox(own, 0.16, 0.14, 0.16, matCharcoal, wx, 0.07, CHAIR_D + wz));
+      }
+
+      // PC tower under the desk at the station's east end, with a power LED
+      station.add(makeBox(own, 0.55, 0.95, 0.95, matMidGray, DESK_W / 2 - 0.45, 0.55, 0.05));
+      station.add(makeBox(own, 0.57, 0.16, 0.4, matDark, DESK_W / 2 - 0.45, 0.82, 0.28));
+      station.add(makeBox(own, 0.06, 0.06, 0.06, matGreen, DESK_W / 2 - 0.72, 0.6, 0.4, 0, 0, 0, false));
+
+      group.add(station);
+    }
+  }
+
   // Warm ambient ceiling lamp glow + subtle right-side fill so both sofas read warmly at night
   const roomLight = new THREE.PointLight("#ffd6a3", 15, 36, 1.15);
   roomLight.position.set(2.2, 7.4, 1.8);
   group.add(roomLight);
 
   let lastTvTick = -1;
+  let lastPcTick = -1;
   return {
     group,
     update(t, night = 0.7) {
@@ -814,6 +934,12 @@ export function createCabinInterior() {
         tvScreen.drawFrame(t);
       }
       tvLight.intensity = 7 + night * 4 + Math.sin(t * 4) * 0.8;
+      // PC screens scroll a little slower than the TV (one shared texture)
+      const pcTick = Math.floor(t * 4);
+      if (pcScreen && pcTick !== lastPcTick) {
+        lastPcTick = pcTick;
+        pcScreen.drawFrame(t);
+      }
       // Back window reflects day vs starry night sky
       matSky.color.setHex(night > 0.5 ? 0x162244 : 0x7cb9e8);
     },

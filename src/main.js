@@ -19,7 +19,8 @@ import { createLake } from "./lake.js";
 import { createColumns } from "./columns.js";
 import { cellAt as lakeCellAt, lakeLayout } from "./lake-layout.js";
 import { createCabinInterior } from "./lake-cabin.js";
-import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
+import { CABIN_INTERIOR, isCabinInteriorFree, isCabinPcSeat } from "./lake-cabin-layout.js";
+import { createPythonDojo } from "./python-dojo.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR, LUCARIO_RADIUS } from "./lucario.js";
@@ -3170,6 +3171,18 @@ void RE_Direct_Around( const in IncidentLight directLight, const in vec3 geometr
   material.customProgramCacheKey = () => "lit-around";
   return material;
 }
+// Trainers read a touch smaller inside the cabin's tighter rooms
+let charScale = 1;
+function syncCharScale() {
+  charScale = sceneId === "cabana" ? 0.78 : 1;
+  const s = 5 * charScale;
+  sprite.scale.set(s, s, 1);
+  myHeld.scale.set(s, s, 1);
+  for (const o of others.values()) {
+    o.mesh.scale.set(s, s, 1);
+    if (o.held) o.held.scale.set(s, s, 1);
+  }
+}
 // Lit "billboard" plane: receives lamp light and casts a shadow
 // with the sprite's cutout (alphaTest on the depth materials too).
 const characterGeo = new THREE.PlaneGeometry(1, 1);
@@ -3195,7 +3208,7 @@ sprite.customDistanceMaterial = new THREE.MeshDistanceMaterial({
 });
 sprite.castShadow = true;
 sprite.receiveShadow = false;
-sprite.scale.set(5, 5, 1);
+sprite.scale.set(5 * charScale, 5 * charScale, 1);
 scene.add(sprite);
 
 // very light contact shadow, just to "seat" the feet on the ground
@@ -3613,7 +3626,7 @@ function createHeld(feet) {
     characterGeo,
     new THREE.MeshLambertMaterial({ map: glowTexture, emissiveMap: glowTexture, emissive: 0xffffff, emissiveIntensity: 0.9, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide }),
   );
-  mesh.scale.set(5, 5, 1);
+  mesh.scale.set(5 * charScale, 5 * charScale, 1);
   mesh.visible = false;
   useFeetDepth(mesh, feet, 11); // right after the trainer, at the same depth
   scene.add(mesh);
@@ -4019,6 +4032,7 @@ elName.addEventListener("click", () => {
   inp.addEventListener("blur", () => inp.isConnected && close(true));
 });
 const others = new Map(); // id -> { mesh, tex, cfg, target, dir, step, name }
+syncCharScale(); // sceneId may already be the saved one (e.g. reload inside the cabin)
 let myId = null;
 let myLeaveToken = "";
 let ws = null;
@@ -4079,7 +4093,7 @@ function createOther(p) {
     alphaTest: 0.5,
   });
   mesh.castShadow = true;
-  mesh.scale.set(5, 5, 1);
+  mesh.scale.set(5 * charScale, 5 * charScale, 1);
   scene.add(mesh);
   const o = {
     mesh,
@@ -4369,6 +4383,12 @@ const ttt = createTicTacToe(lobbyRoot, {
   getMyId: () => myId,
   getMySeat: () => mySeat,
   isOverlayBlocked: () => gamePaused || wall.isOpen(),
+});
+// sitting at a cabin PC opens the python dojo (single-player, runs in this browser)
+const dojo = createPythonDojo({
+  isActive: () => sceneId === "cabana" && isCabinPcSeat(mySeat),
+  isOverlayBlocked: () => gamePaused || wall.isOpen(),
+  standUp: () => standUp(),
 });
 const MULTIPLAYER = true;
 if (MULTIPLAYER) {
@@ -5411,6 +5431,10 @@ const nearCat = () => {
   const a = closestAnimal();
   return a?.kind === "cat" ? a.cat : null;
 };
+const nearCapy = () => {
+  const a = closestAnimal();
+  return a?.kind === "capy";
+};
 function updateCapy() {
   if (sceneId !== HOME) return void capyPrompt.classList.remove("on");
   const t = roomNow();
@@ -5708,6 +5732,7 @@ async function travel(portal) {
   rps.reset();
   elMsgsLocal.replaceChildren(); // the next scene's local chat is its own (it sends its history); the global one stays
   sceneId = portal.to;
+  syncCharScale();
   social.sceneChanged();
   useWorld(sceneId);
   pos.set(portal.arrive.x, 0, portal.arrive.z);
@@ -6085,6 +6110,7 @@ function loop() {
   updateHoldButton(seat);
   updateOthers(dt);
   ttt.update(dt, dayAmount, waterUniforms.uTime.value);
+  dojo.update();
 
   // smooth the height so it doesn't jitter on small terrain steps
   pos.y = THREE.MathUtils.lerp(
@@ -6101,9 +6127,10 @@ function loop() {
   shadow.visible = mySeat < 0; // would float under the hanging feet
   if (sceneId === "cabana") {
     const cx = THREE.MathUtils.clamp((pos.x + slide.x) * 0.45, -4.5, 4.5);
-    const cz = THREE.MathUtils.clamp((pos.z + slide.z) * 0.45, -3, 3.5);
-    camera.position.set(cx, pos.y + 22, cz + 24);
-    camera.lookAt(cx, pos.y + 1.4, cz - 0.8);
+    const cz = THREE.MathUtils.clamp((pos.z + slide.z) * 0.45, -3, 4.4);
+    // high top-down angle, pulled back so the sprite reads smaller inside the cabin
+    camera.position.set(cx, pos.y + 44, cz + 17);
+    camera.lookAt(cx, pos.y + 1.2, cz - 0.6);
   } else {
     // the Lago is a small map: zoomed out past the usual distance you'd see where it ends
     const zoomHere = sceneId === HOME ? camZoom : Math.min(camZoom, 1);

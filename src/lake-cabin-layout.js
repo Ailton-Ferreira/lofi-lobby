@@ -14,13 +14,13 @@ export const CABIN_EXTERIOR = {
 };
 
 export const CABIN_INTERIOR = {
-  w: 22,
-  d: 17,
+  w: 24,
+  d: 20,
   wallH: 8.6,
   // Walkable rectangle inside the cabin walls
-  bounds: { minX: -9.8, maxX: 9.8, minZ: -7.1, maxZ: 7.4 },
+  bounds: { minX: -10.8, maxX: 10.8, minZ: -7.1, maxZ: 9.0 },
   // Where players spawn when entering and where "press E to leave" triggers
-  entry: { x: 0, z: 6.3, dir: "up" },
+  entry: { x: 0, z: 8.2, dir: "up" },
   exitRange: 2.8,
   // Solid furniture collision boxes (centered at x, z with width w and depth d)
   obstacles: [
@@ -32,6 +32,11 @@ export const CABIN_INTERIOR = {
     { id: "sofa-main", x: 2.6, z: 3.1, w: 6.8, d: 2.4 },
     { id: "sofa-side", x: 8.1, z: -1.2, w: 2.4, d: 5.2 },
     { id: "plant-corner", x: -8.5, z: -6.2, w: 1.8, d: 1.8 },
+    // PC desks in the south wing: two on the west wall, two on the east wall
+    { id: "pc-w1", x: -9.25, z: 3.6, w: 0.95, d: 1.75 },
+    { id: "pc-w2", x: -9.25, z: 7.6, w: 0.95, d: 1.75 },
+    { id: "pc-e1", x: 9.25, z: 3.6, w: 0.95, d: 1.75 },
+    { id: "pc-e2", x: 9.25, z: 7.6, w: 0.95, d: 1.75 },
   ],
   // Sit spots inside the cabin: main sofa (3), side sofa (2), and 2 floor cushions by the console
   seats: [
@@ -45,8 +50,18 @@ export const CABIN_INTERIOR = {
     // Floor cushions right in front of the game console
     { id: "cushion-p1", x: 1.5, y: 0.35, z: -0.6, dir: "up" },
     { id: "cushion-p2", x: 4.1, y: 0.35, z: -0.6, dir: "up" },
+    // PC desks in the south wing: two on the west wall, two on the east wall
+    { id: "pc-1", x: -8.2, y: 0.55, z: 3.6, dir: "left" },
+    { id: "pc-2", x: -8.2, y: 0.55, z: 7.6, dir: "left" },
+    { id: "pc-3", x: 8.2, y: 0.55, z: 3.6, dir: "right" },
+    { id: "pc-4", x: 8.2, y: 0.55, z: 7.6, dir: "right" },
   ],
 };
+
+// numeric seat index -> true for the four PC stations (pc-1..pc-4)
+export function isCabinPcSeat(index) {
+  return typeof CABIN_INTERIOR.seats[index]?.id === "string" && CABIN_INTERIOR.seats[index].id.startsWith("pc-");
+}
 
 export function isCabinInteriorFree(x, z, radius = 0.72) {
   const b = CABIN_INTERIOR.bounds;
