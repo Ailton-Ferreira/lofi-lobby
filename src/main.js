@@ -4486,6 +4486,14 @@ function connect() {
       try { localStorage.setItem("admin-password", pendingPassword); } catch {}
       addToHistory("system", "admin ok");
       setTimeout(() => location.reload(), 600);
+    } else if (m.t === "goto") {
+      // the room put you somewhere (the spawn: your spot was in the pond, or the admin sent you back)
+      if (Number.isFinite(m.x) && Number.isFinite(m.z) && mySeat < 0) {
+        pos.set(m.x, pos.y, m.z);
+        slide.x = slide.z = 0;
+        dir = "down";
+        try { localStorage.setItem("position", JSON.stringify({ x: m.x, z: m.z, dir, scene: sceneId })); } catch {}
+      }
     } else if (m.t === "kicked") {
       kicked = true;
       addToHistory("system", m.msg);
@@ -4824,8 +4832,8 @@ function openModMenu(e, id, name, who) {
       b.addEventListener("click", () => ((modMenu.hidden = true), social.openProfile(who?.n ?? -1, who || { name })));
       return b;
     })(),
-    ...["kick", "ban"].map((action) => {
-      const b = Object.assign(document.createElement("button"), { type: "button", textContent: action });
+    ...["spawn", "kick", "ban"].map((action) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: action === "spawn" ? "to spawn" : action });
       b.addEventListener("click", () => {
         let password = "";
         try { password = localStorage.getItem("admin-password") || ""; } catch {}
@@ -4836,7 +4844,7 @@ function openModMenu(e, id, name, who) {
     }),
   );
   modMenu.style.left = `${Math.min(e.clientX, innerWidth - 140)}px`;
-  modMenu.style.top = `${Math.min(e.clientY + 8, innerHeight - 140)}px`;
+  modMenu.style.top = `${Math.min(e.clientY + 8, innerHeight - 170)}px`;
   modMenu.hidden = false;
 }
 addEventListener("pointerdown", (e) => {

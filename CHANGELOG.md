@@ -3,13 +3,15 @@
 ## Unreleased
 
 ### Added
+- **Admin: send a player to the spawn**: "to spawn" in the admin's menu on a player's name, beside kick and ban, for someone stuck or standing where they shouldn't.
+- **Lighter banners in the paper**: where the site has Cloudflare's image transformations on, a story's banner comes at the size shown, as WebP or AVIF, instead of the pull request's full screenshot.
 - **The Lobby Gazette**: a newsstand by the pond. Press **E** in front of it to read the paper (and **E** again to put it down): every merged pull request, newest first, the latest as the front-page story, each with a link to it, its banner (the first picture of the pull request's description) and its author's picture and name, which open their profile in the game (or their GitHub profile if they have no account yet). It fills itself from GitHub, a few minutes after a merge (at once with a GitHub webhook, see `GITHUB_WEBHOOK_SECRET` in `wrangler.toml`). A gold marker turns over the stand when there is something you haven't read ([ADR 022](docs/adr/022-news-board.md)).
 - **Top contributors**, the paper's second page: who had the most pull requests merged, each with their contributor badge and the list of their pull requests.
 - **A banner on every pull request**: the first picture of a pull request's description is printed with its story, so a pull request without one now fails the "PR banner" check; the pull request template asks for it.
 - **Chat on either side**: the arrows button in the commands card moves the chat to the left (the other cards go to the right) and back. Remembered, on computers.
 
 ### Fixed
-- **Players standing in the pond after a deploy**: a tab that reloaded in the first moments of a deploy could load the old game again and keep walking the old town, so the others saw it in the new pond. Every tab now checks, on each connection and every 5 minutes, that it runs the build the site serves, and reloads if not. And the room sends a tab that reports itself clearly inside the pond back through a reload (at most once per IP every 5 minutes); its saved spot is then moved to the nearest free ground or the spawn.
+- **Players standing in the pond after a deploy**: a spot saved before the town changed could be sent by a tab in the background (which had not checked it yet) or by a tab that loaded the old game again. The room now puts anyone who reports themselves inside the pond at the spawn, before the others see them, and a tab that keeps walking in the water is sent through a reload (at most once per IP every 5 minutes). Every tab also checks, on each connection and every 5 minutes, that it runs the build the site serves.
 
 ### Changed
 - **The Lago zooms like the town**: the wheel, **+**/**-** and pinch go as far out there as in the town (it used to stop at the usual distance).

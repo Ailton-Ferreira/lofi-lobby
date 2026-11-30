@@ -181,6 +181,7 @@ const GH_WEB = "https://github.com";
 const TOWN_POND = pondPlan(TOWN_GRID);
 const inTownPond = (x, z) => TOWN_POND.wet(x, z) && [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].every(([dx, dz]) => TOWN_POND.inside(x + dx, z + dz)); // inside: water or the island
 const POND_RELOAD_MS = 5 * 60_000;
+const POND_STEPS = 5; // positions in the water after being put at the spawn before a tab is taken for an old build
 const GH_API = "https://api.github.com";
 const GH_HEADERS = { Accept: "application/json", "User-Agent": "lofi-lobby" };
 const GH_SESSION = /^[a-f0-9]{48}$/;
@@ -215,6 +216,7 @@ import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
+import { SCENES } from "../src/scenes.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, mergedPulls, topContributors, webhookSigned } from "./news.js";
 
 const DIRS = ["down", "up", "left", "right"];
@@ -884,19 +886,25 @@ export class Room {
       return;
     }
 
-    // A player standing in the town's pond is a tab running an old build of the game, walking a town
-    // that is no longer there (a current one can't walk into the water). The one thing an old build
-    // reloads for is the answer to an admin login (see "hello" below; no admin right is given), so it
-    // gets that, comes back as the current game, and its saved spot is moved out of the water
-    // (checkSavedPosition in src/main.js). At most once per IP every few minutes, so a tab that keeps
-    // loading an old page doesn't reload in a loop.
+    // A player in the town's pond: a spot saved before the town changed, sent by a tab that could not
+    // check it yet (a tab in the background doesn't run the game's loop, where the saved spot is
+    // checked), or a tab running an old build that walks a town no longer there. The room puts them at
+    // the spawn itself and tells the tab ("goto"). A tab that keeps walking in the water after that
+    // is an old build, which doesn't know "goto": the one thing it reloads for is the answer to an
+    // admin login (see "hello" below; no admin right is given), so it gets that, at most once per IP
+    // every few minutes (no reload loop if it keeps loading an old page).
     const outOfThePond = () => {
-      if (room !== HOME || (p.seat ?? -1) >= 0 || !inTownPond(p.x, p.z)) return;
+      if (room !== HOME || (p.seat ?? -1) >= 0 || !inTownPond(p.x, p.z)) return false;
+      this.toSpawn(ws, p);
+      p.wet = (p.wet | 0) + 1;
+      ws.serializeAttachment(p);
+      if (p.wet < POND_STEPS) return true;
       const last = this.pondReloads.get(p.ip) || 0;
-      if (Date.now() - last < POND_RELOAD_MS) return;
+      if (Date.now() - last < POND_RELOAD_MS) return true;
       if (this.pondReloads.size > 500) this.pondReloads.clear();
       this.pondReloads.set(p.ip, Date.now());
       ws.send(JSON.stringify({ t: "admin-ok" }));
+      return true;
     };
     if (m.t === "hello") {
       // A tab opened before the self-reload existed doesn't know `v`. The only thing that makes it
@@ -918,8 +926,8 @@ export class Room {
       // the newest tab wins, in any scene: the same browser's other characters leave
       if (p.key) this.replaceOthers(ws, p.key);
       this.stat("join", p);
+      outOfThePond(); // before anyone sees them there
       say({ t: "joined", player: this.public(p) }, ws);
-      outOfThePond();
       await this.rememberName(p);
     } else if (m.t === "gender") {
       p.gender = gender(m.gender);
@@ -945,8 +953,8 @@ export class Room {
       p.step = Math.abs(m.step | 0) % 4;
       ws.serializeAttachment(p);
       // run: the sender is running (others draw the run frames); not kept, the next pos says it again
+      if (outOfThePond()) return; // everyone was told they are at the spawn instead
       say({ t: "pos", id: p.id, x: p.x, z: p.z, dir: p.dir, step: p.step, ...(m.run && { run: 1 }) }, ws);
-      outOfThePond();
     } else if (m.t === "sit") {
       // one player per seat; -1 stands up. A taken seat is refused back to the sender only,
       // with the seat the room really has for them
@@ -1368,8 +1376,26 @@ export class Room {
   }
 
   // kick / ban a player by id: everyone on that player's IP loses the room
+  // Puts a player at their scene's spawn: the room's own record, everyone in the scene, and the player's tab.
+  toSpawn(ws, p) {
+    const { x, z } = SCENES[roomOf(p)].spawn;
+    Object.assign(p, { x, z, dir: "down", step: 0 });
+    ws.serializeAttachment(p);
+    if (p.joinedAt) this.broadcast({ t: "pos", id: p.id, x, z, dir: "down", step: 0 }, ws, roomOf(p));
+    try { ws.send(JSON.stringify({ t: "goto", x, z })); } catch {}
+  }
+
   async moderate(adminWs, action, id) {
     const tell = (msg) => adminWs.send(JSON.stringify({ t: "notice", msg }));
+    // the admin sends someone back to the spawn (stuck somewhere, or standing where they shouldn't)
+    if (action === "spawn") {
+      const w = this.openSockets().find((s) => s.deserializeAttachment()?.id === id);
+      const target = w?.deserializeAttachment();
+      if (!target || target.left) return tell("that player already left");
+      if ((target.seat ?? -1) >= 0) return tell(`${target.name} is seated: they go when they stand up`);
+      this.toSpawn(w, target);
+      return tell(`${target.name} is at the spawn`);
+    }
     if (action === "unban") {
       const bans = await this.state.storage.list({ prefix: "ban:" });
       await this.state.storage.delete([...bans.keys()]);
