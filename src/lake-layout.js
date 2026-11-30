@@ -139,8 +139,8 @@ export function lakeLayout(seed = 20261127) {
   const board = { ...at(13, 8, -0.6, -0.4), w: 7.6, d: 1 }; // the notice board, by the pier's landing
   const lamp = at(14, 11, 0, -0.4); // and a lamp post on the landing's other side
   // the new things
-  // the swing and the tables are the size of the town's benches (a 4.5 wide seat, 1.5 high)
-  const swing = { ...at(18.5, 3, 0, 0.3), w: 6.6, d: 2 };
+  // the swing sits on the right side of the north clearing, leaving the back open for the cabin
+  const swing = { ...at(18.0, 5.8), w: 6.6, d: 2 };
   const tables = [at(5, 18.5), at(10.5, 18.5)].map((p) => ({ ...p, w: 4.8, d: 4.4 }));
   // two benches like the town's beside the path, looking at it
   const benches = [
@@ -171,21 +171,21 @@ export function lakeLayout(seed = 20261127) {
       if (inside && !edge(c, r)) continue;
       if (!inside && (c < 0 ? r < 17 : r < 0 && c < 13)) continue; // west is the lake, north the cliff
       if (c >= PORTAL_COLS[0] - 1 && c <= PORTAL_COLS[1] + 1 && r >= 17) continue; // the path in
-      if (c >= 5 && c <= 11 && r >= 22) continue; // clear sightline in front of the lakeside cabin
+      if (r === 1 && c >= 14 && c <= 18) continue; // make room for the cabin tucked against the north pines
       if (inside && kind(c, r) !== "g") continue;
       if (inside && rnd() < 0.08) continue;
       pines.push({ x: cx(c) + (rnd() - 0.5) * 1.2, z: cz(r) + (rnd() - 0.5) * 1.2, s: 0.95 + rnd() * 0.3, rot: rnd() * Math.PI * 2, r: 1.4 });
     }
-  // Lakeside wooden cabin on the south-west grassy shore, clear of both picnic tables and the south pines
+  // Lakeside wooden cabin at the back (north clearing), facing south down the dirt path with zero trees in front
   const cabin = {
-    x: -8.8,
-    z: 23.0,
-    boxX: -8.8,
-    boxZ: 23.9,
+    x: 15.8,
+    z: -33.0,
+    boxX: 15.8,
+    boxZ: -32.1,
     w: 9.8,
     d: 9.8,
     scale: 0.82,
-    door: { x: -8.8, z: 29.9 },
+    door: { x: 15.8, z: -26.0 },
   };
   const insideCabin = (p) => Math.abs(p.x - cabin.boxX) < cabin.w / 2 + 1.1 && Math.abs(p.z - cabin.boxZ) < cabin.d / 2 + 1.4;
   // rocks: on the shore, and a few in the water under the cliff
