@@ -4,6 +4,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { needsCutout } from "./atlas-cutout.js";
 import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
+import { createRps } from "./rps.js";
 import { createBoard, setupWall } from "./board.js";
 import { createStones } from "./stones.js";
 import { createEmotes, createEmotePicker } from "./emotes.js";
@@ -4114,6 +4115,7 @@ function connect() {
     else if (m.t === "left") removeOther(m.id);
     else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n, { at: m.at, scope: m.scope });
     else if (social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
+    else if (rps.onMessage(m)) {} // rock, paper, scissors with someone nearby (src/rps.js)
     else if (m.t === "acct") {
       const o = others.get(m.id);
       if (o) o.n = m.n;
@@ -4252,6 +4254,7 @@ function connect() {
     pingTimer = 0;
     myLeaveToken = "";
     [...others.keys()].forEach(removeOther);
+    rps.reset(); // the room ends a game whose player is gone
     if (!kicked && !pageUnloading) reconnectTimer = setTimeout(connect, 2000); // reconnect
   };
 }
@@ -4486,7 +4489,7 @@ function nameClicked(e, id, seen) {
   const o = mine ? null : others.get(id);
   const who = mine
     ? { ...seen, name: NAME, color: COLOR, gender: GENDER, cap: myCap(), n: social.myAccount(), online: true }
-    : { ...seen, ...(o && { name: o.name, color: o.color, gender: o.gender, cap: o.cap, n: o.n, online: true }) };
+    : { ...seen, id, ...(o && { name: o.name, color: o.color, gender: o.gender, cap: o.cap, n: o.n, online: true }) };
   if (IS_ADMIN && !mine) return openModMenu(e, id, who.name, who);
   social.openProfile(who.n ?? -1, who);
 }
@@ -4679,6 +4682,7 @@ function emoteReceived(m) {
 createEmotePicker(document.querySelector("#emote-btn"), sendEmote);
 addEventListener("keydown", (e) => {
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (rps.picking()) return; // 1, 2, 3 pick a hand while a rock, paper, scissors round waits for you
   if (/^[1-9]$/.test(e.key)) sendEmote(Number(e.key) - 1); // sendEmote ignores a number with no emote
 });
 
@@ -4884,6 +4888,26 @@ const social = setupSocial({
   elMsgsLocal,
   elInput,
   sceneName: () => SCENES[sceneId].name,
+  playerActions: (seen) => rps.actionsFor(seen),
+});
+// rock, paper, scissors: challenge someone close by from their profile; only the two of you see it
+const rps = createRps({
+  send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
+  myId: () => myId,
+  player: (id) => {
+    const o = others.get(id);
+    return o && { name: o.name || "trainer", color: o.color, x: o.mesh.position.x, z: o.mesh.position.z };
+  },
+  me: () => ({ x: pos.x, z: pos.z }),
+  say: (text) => addToHistory("system", text),
+  paintName,
+  handOver: (id, text) => {
+    const owner = id === myId ? sprite : others.get(id)?.mesh;
+    if (owner) showBubble(owner, text);
+  },
+  canUseKeys: () => !typing() && !gamePaused,
+  touch: MOBILE,
+  roomNow,
 });
 // near the board: a prompt over it ("E" or tap to read)
 const wallPrompt = Object.assign(document.createElement("button"), { id: "wall-prompt", type: "button" });
@@ -5401,6 +5425,7 @@ async function travel(portal) {
   myLeaveToken = "";
   if (old && old.readyState <= 1) try { old.close(1000, "travel"); } catch {}
   [...others.keys()].forEach(removeOther);
+  rps.reset();
   elMsgsLocal.replaceChildren(); // the next scene's local chat is its own (it sends its history); the global one stays
   sceneId = portal.to;
   social.sceneChanged();

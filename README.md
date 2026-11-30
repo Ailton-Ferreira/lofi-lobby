@@ -48,6 +48,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Mouse wheel, + / -, or a pinch on phones | zoom the camera in or out (remembered); the view also fits the window, so a phone held upright or a tall window shows more town |
 | Space | pause the music for you only |
 | Click a name (over a trainer or in the chat) | open that player's profile: their trainer, account number and medals; add them as a friend or invite them to a private chat |
+| ✊ on a nearby player's profile, then 1 / 2 / 3 | challenge them to rock, paper, scissors (only the two of you see it); the loser can ask for a best of 3 |
 
 - There are two scenes: the town (`lobby`) and the lake (`lago`), reached by the path at the top of the town. Each has its own players, chat and seats; friends, private chat, the wall and the radio are the same in both. The server refuses any other scene name; the list is [`src/scenes.js`](src/scenes.js).
 - One character per browser: opening the game in another tab moves you there, and the older tab pauses with a **play here** button.
@@ -80,6 +81,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Scenes | Every scene on **the same Durable Object**: players, local chat and seats per scene; accounts, friends, private chat, the global chat, bans, limits, the wall and the radio for the whole game | [ADR 016](docs/adr/016-scenes-share-one-durable-object.md) |
 | Global and local chat | Two room chats as tabs: **global** (the default, every scene) and **local** (this scene); `scope` on each `chat` message, one history per scene plus `chat-global`; same limits for both; bubbles only within a scene; each line shows its time | [ADR 017](docs/adr/017-global-and-local-chat.md) |
 | Owls | Two code-drawn owls: between visits each sits on a perch picked from the room's clock (`roomNow()`), so perching sends no messages; head visits use the cats' heartbeat lottery (`{ t: "owl" }`), one animal per head | [`src/owl.js`](src/owl.js) |
+| Rock, paper, scissors | Two players close by, in the same scene; the room keeps the secret picks and every invite and match in its storage, and tells only the two players (`worker/rps.js`, `src/rps.js`); the rules are a pure, tested module (`src/rps-rules.js`) | [ADR 018](docs/adr/018-private-rock-paper-scissors.md) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per connection | [SECURITY.md](SECURITY.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
@@ -103,6 +105,8 @@ src/
   radio.js          YouTube player (off screen) synced by the clock or by the room's radio command
   emotes.js         emotes over the head and their picker (the pictures: emote-list.js, pure, tested)
   social.js         account, profile and medals, friends list, private chat tabs
+  rps.js            rock, paper, scissors: the challenge, the invite card and the panel
+  rps-rules.js      rock, paper, scissors rules and state, shared with the worker (pure, tested)
   scenes.js         the scenes (= rooms) and their portals
   lake.js           the lake scene, built from the town's pieces
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
@@ -111,6 +115,7 @@ public/assets/      Twinleaf FBX model, textures and male/female trainer sheets
 worker/index.js     Worker (static assets + /ws routing) and the Room Durable Object
 worker/rooms.js     which room a request is for
 worker/social.js    medals, friends and private chat (methods of the Room)
+worker/rps.js       rock, paper, scissors between two players (methods of the Room)
 worker/accounts.js  accounts and sessions, in D1
 scripts/            deploy-your-own, README image rendering
 docs/               PRD, spec, ADRs, README images and real gameplay screenshot

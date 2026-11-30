@@ -18,6 +18,7 @@
 //                     { t: "github", session }   (on reconnect: the session a login gave this browser)
 //                     { t: "github-out" }   (forget that session)
 //                     accounts, profiles, friends and private chat: see worker/social.js
+//                     { t: "rps", action, ... }   (rock, paper, scissors with someone nearby: see worker/rps.js)
 //                     { t: "radio", idx, password }   (admin)
 //                     { t: "auth", password, quiet }   (admin login: admin-ok or an error; quiet = on reconnect, no admin-ok)
 //                     { t: "who", id, password }   (admin: who is this player)
@@ -201,6 +202,7 @@ import { GLOBAL, HOME, ROOMS, historyKey, roomOfPath } from "./rooms.js";
 import { emoteIndex } from "../src/emote-list.js";
 import { renamedNotes, wallName } from "./notes.js";
 import { installSocial } from "./social.js";
+import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 
 const DIRS = ["down", "up", "left", "right"];
@@ -955,6 +957,8 @@ export class Room {
         try { await this.accounts.closeSession(await sessionKey(m.session)); } catch {}
       }
       await this.setContributor(ws, null);
+    } else if (m.t === "rps") {
+      await this.rpsMessage(ws, p, m);
     } else if (m.t === "dm" || SOCIAL.includes(m.t)) {
       await this.socialMessage(ws, p, m);
     } else if (m.t === "auth") {
@@ -1306,6 +1310,7 @@ export class Room {
     for (const ws of stale) this.leave(ws, 1000, "heartbeat timeout");
     await this.maybeStartCatRide(Date.now());
     await this.maybeStartOwlVisit(Date.now());
+    await this.rpsSweep(Date.now()).catch(() => {}); // never in the way of the next alarm
     if (this.openSockets().length > 0) await this.state.storage.setAlarm(Date.now() + HEARTBEAT_CHECK_MS);
     await this.tttQueue;
   }
@@ -1472,6 +1477,7 @@ export class Room {
         this.broadcast({ t: "left", id: p.id }, ws, roomOf(p));
         this.clearCatRideFor(p.id).catch(() => {});
         this.clearOwlVisitFor(p.id).catch(() => {});
+        this.rpsLeave(p.id).catch(() => {});
         if (p.acct != null) this.presence(p.acct, false).catch(() => {});
       }
       if (wasTttSeat) {
@@ -1485,6 +1491,7 @@ export class Room {
 }
 
 installSocial(Room, { cleanText });
+installRps(Room, { roomOf });
 
 export default {
   // once a day: archive yesterday's numbers in the room's storage (see Room.archive)
