@@ -6024,7 +6024,9 @@ function loop() {
   if (running && GENDER === "male") sprite.position.y -= 0.8;
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
   shadow.visible = mySeat < 0; // would float under the hanging feet
-  camAway += (camFit * camZoom - camAway) * (1 - Math.exp(-dt * 10));
+  // the Lago is a small map: zoomed out past the usual distance you'd see where it ends
+  const zoomHere = sceneId === HOME ? camZoom : Math.min(camZoom, 1);
+  camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
   camera.position.set(pos.x + slide.x, pos.y, pos.z + slide.z).addScaledVector(CAM_OFFSET, camAway);
   scene.fog.near = fogNear + CAM_DIST * (camAway - 1);
   scene.fog.far = fogFar + CAM_DIST * (camAway - 1);
