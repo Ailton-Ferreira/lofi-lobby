@@ -1,10 +1,12 @@
 // Room server: one Durable Object for the game, everyone connected over WebSocket. Each connection is in
-// one scene (/ws/<scene>) and sees that scene's players, chat and seats; the rest is shared.
+// one scene (/ws/<scene>) and sees that scene's players, local chat and seats; the rest (the global chat too) is shared.
 // Protocol (JSON):
-//   client -> server: { t: "hello", name, gender, color, cap, x, z, dir } | { t: "pos", x, z, dir, step, run }
-//                     { t: "chat", text } | { t: "name", name } | { t: "gender", gender, cap }
+//   client -> server: { t: "hello", name, gender, color, cap, x, z, dir, key } | { t: "pos", x, z, dir, step, run }
+//                     { t: "chat", text, scope } (scope "local": only this scene; anything else: every scene)
+//                     | { t: "name", name } | { t: "gender", gender, cap }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
-//                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, or -1 to stand; n numbers the request)
+//                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, or -1 to stand; n numbers the request)
+//                     { t: "ttt", action: "move", cell, rev } | { t: "ttt", action: "rematch", rev }
 //                     { t: "capy" }   (feed the capybara)
 //                     { t: "stone", pts: [[x, z], ...] }   (a stone skipped on the pond: where it touched the water, 1 to 6)
 //                     { t: "ground", on }   (sit on the ground, or get up)
@@ -24,7 +26,8 @@
 //   server -> client: { t: "you", id, v, now, token } (now: the room's clock, for what everyone must see at the same moment;
 //                                                     token: only this connection knows it, for /api/leave) | { t: "state", players: [...] }
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
-//                     { t: "chat", id, name, color, text, at } | { t: "name", id, name } | { t: "color", id, color }
+//                     { t: "chat", id, name, color, text, at, scope } (scope "global"|"local")
+//                     { t: "name", id, name } | { t: "color", id, color }
 //                     { t: "gender", id, gender, cap } | { t: "radio", command } | { t: "error", msg }
 //                     { t: "stone", id, pts }   (that player skipped a stone; the clients animate it)
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
@@ -32,23 +35,29 @@
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
 //                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
 //                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
+//                     { t: "ttt", game }
 //                     { t: "capy", at, until, lost, phrase }   (the capybara was fed: it sits from at to until, room clock;
 //                                                               lost = all its sitting before; phrase picks what it says.
 //                                                               Also sent on join, without phrase)
 //                     { t: "cat", id, at, until, lost, phrase }   (same clock-pause feeding state, per cat id)
 //                     { t: "cat-ride", id, playerId, at, until, phrase }   (the room picked a player for that cat to
 //                                                               sit on their head from at to until; playerId null ends it early.
-//                                                               Only the server starts rides. Also sent on join, without phrase)
+//                                                               Starts after feeding (65% chance) or on the heartbeat lottery; at most 1 cat per player. Also sent on join, without phrase)
+//                     { t: "owl", id, playerId, at, until }   (the room sent that owl to sit on a player's head from at to
+//                                                               until; playerId null ends it early. Only the server sends it,
+//                                                               also on join. Between visits the owls perch by the room clock)
 //                     { t: "github-code", code, url, every, until }   (type code at url; ask again every `every` seconds)
 //                     { t: "github-ok", session, login, prs } | { t: "github-fail", msg } | { t: "github-out" }
 //                     { t: "account", ... } | { t: "acct", id, n } | { t: "profile", ... } | { t: "friends", ... } | { t: "dm", ... }
 //                                                 (accounts, friends and private chat: worker/social.js; players and chat also carry n)
 //                     { t: "contrib", id, prs }   (that player is a contributor with prs merged pull requests;
 //                                                  players and chat also carry prs)
-//                     { t: "history", messages: [{ id, name, text, at }] } (on join)
+//                     { t: "history", scope, messages: [{ id, name, text, at }] } (on join: one per scope)
 //                     { t: "notice", msg } | { t: "rename", name } (your name was refused)
 //                     { t: "who", id, tag, names, sameTag } (admin only)
 //                     { t: "kicked", msg } (the server closes you; don't reconnect)
+//                     { t: "replaced" } (the same browser entered again, in another tab: the server closes this
+//                                        one; don't reconnect until the player asks to play here)
 //                     { t: "admin", id } (that player logged in as admin; players and chat also carry admin: true)
 //   POST /api/leave   { id, token } (pagehide beacon: closes that socket immediately using its per-connection token)
 //
@@ -89,18 +98,18 @@
 
 const MAX_PLAYERS = 100;
 // Scenes (src/scenes.js) share this one object: a connection carries its scene ("room") and only sees
-// that scene's players, chat and seats. Accounts, friends, private chat, bans, limits per IP, the
-// wall and the radio are the same everywhere, which is why the scenes are not separate objects.
+// that scene's players, local chat and seats. Accounts, friends, private chat, the global chat, bans,
+// limits per IP, the wall and the radio are the same everywhere, which is why the scenes are not
+// separate objects.
 const roomOf = (p) => (ROOMS.includes(p?.room) ? p.room : HOME); // a socket from before scenes has none: the town
-const historyKey = (room) => (room === HOME ? "chat" : "chat:" + room);
 const SCENE_SEATS = { lago: 14 }; // the swing, two benches and two picnic tables (src/lake-layout.js)
 const seatsIn = (room) => (room === HOME ? MAX_SEATS : SCENE_SEATS[room] | 0);
-const TOWN_ONLY = ["capy", "cat"]; // the capybara and the cats live in the town (stones and fishing: any water)
+const TOWN_ONLY = ["capy", "cat", "ttt"]; // the capybara, cats and tic-tac-toe table live in the town (stones and fishing: any water)
 const MAX_BYTES = 1024;
 const COORD_LIMIT = 500;
 const ADMIN_ATTEMPTS = 20; // per IP, then locked for ADMIN_LOCK_MS (the "other" rate limit already caps tries at ~1/s)
 const ADMIN_LOCK_MS = 60_000;
-const MAX_SEATS = 37; // bench seats 0..15 (bench * 2 + side), carousel horses 16..23, Ferris wheel gondolas 24..31, roller coaster 32..36; the client knows where each is
+const MAX_SEATS = TTT_SEAT_O + 1; // bench seats 0..15 (bench * 2 + side), carousel horses 16..23, Ferris wheel gondolas 24..31, roller coaster 32..36, tic-tac-toe chairs 37..38
 // The roller coaster runs in cycles by the room's clock (src/roller-coaster.js): it waits at the station
 // for BOARD_MS, then rides for RIDE_MS. Its seats can be taken only while it waits (plus a little for the trip).
 const COASTER_SEATS = [32, 37];
@@ -137,17 +146,24 @@ const CAPY_REST_MS = 3000;
 const CAT_IDS = ["black", "orange", "calico", "tuxedo", "siamese"];
 const CAT_SIT_MS = 6000;
 const CAT_REST_MS = 3000;
-// now and then (on the heartbeat alarm) a cat climbs onto a random online player's head
+// feeding has a 65% chance to climb onto the feeder's head after eating; the heartbeat lottery also picks idle cats
+// and staggers their jumps organically across the 60s heartbeat window
 const CAT_RIDE_MS = 18_000;
 const CAT_RIDE_EVERY_MS = 90_000;
 const CAT_RIDE_CHANCE = 0.65;
+const CAT_FEED_RIDE_CHANCE = 0.65;
+const CAT_RIDE_STAGGER_MS = 52_000;
+// owls: the same lottery, each waiting less since there are fewer of them than cats
+const OWL_IDS = ["brown", "snowy"];
+const OWL_VISIT_MS = 15_000;
+const OWL_VISIT_EVERY_MS = (CAT_RIDE_EVERY_MS * OWL_IDS.length) / CAT_IDS.length;
 const LIKES_PER_IP = 3; // on one note: a house can share an IP, a like farm can't hide behind fresh wall keys
 const LIKES_MAX = 2000; // likers kept per note (one storage value)
 const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], like: [30, 0.5], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
+const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -168,6 +184,8 @@ const sessionKey = async (session) => {
 };
 const HEARTBEAT_CHECK_MS = 60_000;
 const HEARTBEAT_TIMEOUT_MS = 120_000; // > 60s background tab timer throttling
+// the random id a browser keeps for itself and sends on hello: one character per browser
+const PLAYER_KEY = /^[a-z0-9-]{16,64}$/i;
 const HELLO_TIMEOUT_MS = 15_000; // pre-hello sockets cannot hold room slots via edge pings
 const LEAVE_BYTES = 256;
 
@@ -178,7 +196,8 @@ function safeClose(ws, code = 1000, reason = "") {
 }
 
 import { badName, cleanChat, hasLink, normalize } from "./moderation.js";
-import { HOME, ROOMS, roomOfPath } from "./rooms.js";
+import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat, createGame, syncSeats, applyMove, requestRematch } from "./tictactoe.js";
+import { GLOBAL, HOME, ROOMS, historyKey, roomOfPath } from "./rooms.js";
 import { emoteIndex } from "../src/emote-list.js";
 import { renamedNotes, wallName } from "./notes.js";
 import { installSocial } from "./social.js";
@@ -278,10 +297,11 @@ export class Room {
   constructor(state, env) {
     this.state = state;
     this.env = env;
-    this.buckets = new Map(); // "ip|type" or "ws-id|pos" -> { tokens, at } (in memory)
+    this.buckets = new Map(); // "ip|type" or "ws-id|type" -> { tokens, at } (in memory)
     this.noteEdits = new Map(); // ip -> time of the last note edit (in memory)
     this.spam = new Map(); // ip -> { strikes, mutedUntil, lastStrike, lastText, lastAt }
     this.leftSockets = new WeakSet();
+    this.tttQueue = Promise.resolve();
     this.ghBusy = new Set(); // player ids with a GitHub call in flight
     this.ghTriedAt = 0; // last read of the pull requests, good or bad
     // accounts and sessions, in D1; the repository's owner is account 0
@@ -634,19 +654,42 @@ export class Room {
         if (cats[id]) server.send(JSON.stringify({ t: "cat", id, ...cats[id] }));
       }
     }
+    const visits = room === HOME && await this.state.storage.get("owl-visits");
+    if (visits && typeof visits === "object") {
+      for (const id of OWL_IDS) {
+        const v = visits[id];
+        if (v?.playerId && v.until > Date.now()) server.send(JSON.stringify({ t: "owl", id, playerId: v.playerId, at: v.at, until: v.until }));
+      }
+    }
     const rides = room === HOME && (await this.state.storage.get("cat-rides"));
     if (rides && typeof rides === "object") {
+      const now = Date.now();
       const online = new Set(this.players(HOME).map((q) => q.id));
       for (const id of CAT_IDS) {
         const r = rides[id];
-        if (r?.playerId && r.until > Date.now() && online.has(r.playerId)) {
-          server.send(JSON.stringify({ t: "cat-ride", id, playerId: r.playerId, at: r.at, until: r.until }));
+        if (r?.playerId && r.until > now && online.has(r.playerId)) {
+          server.send(JSON.stringify({
+            t: "cat-ride",
+            id,
+            playerId: r.playerId,
+            at: r.at,
+            until: r.until,
+            ...(r.at > now && Number.isInteger(r.phrase) && { phrase: r.phrase }),
+          }));
         }
       }
     }
-    const messages = await this.history(room);
-    if (messages.length) server.send(JSON.stringify({ t: "history", messages }));
+    for (const [scope, key] of [["global", GLOBAL], ["local", room]]) {
+      const messages = await this.history(key);
+      server.send(JSON.stringify({ t: "history", scope, messages }));
+    }
     server.send(JSON.stringify({ t: "state", players: this.players(room).filter((p) => p.id !== id) }));
+    if (room === HOME) {
+      await this.queueTtt(async () => {
+        const game = await this.syncTttAndBroadcast(server);
+        server.send(JSON.stringify({ t: "ttt", game }));
+      });
+    }
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -674,10 +717,37 @@ export class Room {
     for (const ws of dead) this.leave(ws, 1000, "send failed");
   }
 
-  // rate limit (token bucket): movement and seats per connection, chat and the rest shared by everyone on one IP
+  // Seat changes, moves and join snapshots share one queue so they see each game update in order.
+  queueTtt(work) {
+    const next = this.tttQueue.then(work);
+    this.tttQueue = next.catch(() => {}); // a failed operation still lets the next one reconcile
+    return next;
+  }
+
+  async loadAndSyncTtt() {
+    const game = (await this.state.storage.get("ttt")) ?? createGame();
+    const players = this.players(HOME);
+    const x = players.find((p) => p.seat === TTT_SEAT_X)?.id;
+    const o = players.find((p) => p.seat === TTT_SEAT_O)?.id;
+    return syncSeats(game, x, o);
+  }
+
+  async saveTttAndBroadcast(game, except) {
+    // Keep the last board revision in storage even when both chairs empty so a stale move can never match a later game.
+    await this.state.storage.put("ttt", game);
+    this.broadcast({ t: "ttt", game }, except, HOME);
+  }
+
+  async syncTttAndBroadcast(except) {
+    const { state: game, changed } = await this.loadAndSyncTtt();
+    if (changed) await this.saveTttAndBroadcast(game, except);
+    return game;
+  }
+
+  // rate limit (token bucket): movement, seats and games per connection, the rest shared by everyone on one IP
   allowed(p, type) {
     const [cap, refill] = RATES[type] || RATES.other;
-    const key = (type === "pos" || type === "sit" ? p.id : p.ip) + "|" + type;
+    const key = (type === "pos" || type === "sit" || type === "ttt" ? p.id : p.ip) + "|" + type;
     const now = Date.now() / 1000;
     let k = this.buckets.get(key);
     if (!k) this.buckets.set(key, (k = { tokens: cap, at: now }));
@@ -689,7 +759,7 @@ export class Room {
   }
 
   async webSocketMessage(ws, raw) {
-    if (typeof raw !== "string" || raw.length > MAX_BYTES) return;
+    if (typeof raw !== "string" || raw.length > MAX_BYTES || (raw.length > MAX_BYTES / 3 && new TextEncoder().encode(raw).byteLength > MAX_BYTES)) return;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== "object") return;
@@ -700,12 +770,16 @@ export class Room {
     const room = roomOf(p);
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
-    const type = m.t === "pos" ? "pos" : m.t === "chat" || m.t === "dm" ? "chat" : m.t === "sit" ? "sit" : m.t === "emote" ? "emote" : m.t === "github-start" ? "github" : SOCIAL.includes(m.t) ? "social" : "other";
+    let type = "other";
+    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "emote") type = m.t;
+    else if (m.t === "dm") type = "chat";
+    else if (m.t === "github-start") type = "github";
+    else if (SOCIAL.includes(m.t)) type = "social";
     // the seat the room really has for this player, tagged with the request it answers
-    const seatReply = () => ws.send(JSON.stringify({ t: "seat", id: p.id, seat: p.seat ?? -1, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
+    const seatReply = (seat = p.seat ?? -1) => ws.send(JSON.stringify({ t: "seat", id: p.id, seat, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
     if (!this.allowed(p, type)) {
       if (type === "chat") this.strike(ws, p.ip);
-      // a dropped sit would leave the client and the room disagreeing: tell it where it really is
+      // a dropped sit would leave the client and the room disagreeing: tell it where it really is without queuing work
       if (type === "sit") seatReply();
       return;
     }
@@ -725,7 +799,10 @@ export class Room {
       p.z = number(m.z);
       p.dir = DIRS.includes(m.dir) ? m.dir : "down";
       p.joinedAt = Date.now();
+      if (typeof m.key === "string" && PLAYER_KEY.test(m.key)) p.key = m.key; // never sent to anyone
       ws.serializeAttachment(p);
+      // the newest tab wins, in any scene: the same browser's other characters leave
+      if (p.key) this.replaceOthers(ws, p.key);
       this.stat("join", p);
       say({ t: "joined", player: this.public(p) }, ws);
       await this.rememberName(p);
@@ -758,19 +835,40 @@ export class Room {
       // one player per seat; -1 stands up. A taken seat is refused back to the sender only,
       // with the seat the room really has for them
       const seat = Number.isInteger(m.seat) && m.seat >= 0 && m.seat < seatsIn(room) ? m.seat : -1;
-      if (seat >= 0 && this.players(room).some((q) => q.id !== p.id && q.seat === seat)) {
-        seatReply();
-        return;
-      }
-      // nobody gets into the roller coaster's sleigh while it is out on the track
-      if (room === HOME && seat >= COASTER_SEATS[0] && seat < COASTER_SEATS[1] && seat !== p.seat && !coasterBoarding(Date.now())) {
-        seatReply();
-        return;
-      }
-      p.seat = seat;
-      ws.serializeAttachment(p);
-      // not back to the sender: it already moved, and a late echo would undo a quick sit/stand
-      say({ t: "seat", id: p.id, seat }, ws);
+      await this.queueTtt(async () => {
+        const current = ws.deserializeAttachment();
+        if (!current || current.left || ws.readyState !== 1) return;
+        const prevSeat = current.seat ?? -1;
+        if (seat >= 0 && this.players(room).some((q) => q.id !== current.id && q.seat === seat)) {
+          seatReply(prevSeat);
+          return;
+        }
+        // nobody gets into the roller coaster's sleigh while it is out on the track
+        if (room === HOME && seat >= COASTER_SEATS[0] && seat < COASTER_SEATS[1] && seat !== prevSeat && !coasterBoarding(Date.now())) {
+          seatReply(prevSeat);
+          return;
+        }
+        current.seat = seat;
+        ws.serializeAttachment(current);
+        // not back to the sender: it already moved, and a late echo would undo a quick sit/stand
+        say({ t: "seat", id: current.id, seat }, ws);
+        if (room === HOME && (isTttSeat(prevSeat) || isTttSeat(seat))) await this.syncTttAndBroadcast();
+      });
+    } else if (m.t === "ttt") {
+      const validAction =
+        (m.action === "move" && Number.isInteger(m.cell) && m.cell >= 0 && m.cell < 9) ||
+        m.action === "rematch";
+      if (!p.joinedAt || !isTttSeat(p.seat) || !validAction || !Number.isSafeInteger(m.rev)) return;
+      await this.queueTtt(async () => {
+        const { state, changed } = await this.loadAndSyncTtt();
+        const current = ws.deserializeAttachment();
+        let game = state;
+        if (ws.readyState === 1 && current?.joinedAt && !current.left && isTttSeat(current.seat)) {
+          if (m.action === "move") game = applyMove(state, current.id, m.cell, m.rev).state;
+          else if (m.action === "rematch") game = requestRematch(state, current.id, m.rev).state;
+        }
+        if (changed || game !== state) await this.saveTttAndBroadcast(game);
+      });
     } else if (m.t === "capy") {
       // Someone fed the capybara. The clients walk it by the room's clock; a feeding stops that clock
       // for it from `at` to `until`, and `lost` adds up every stop before, so everyone computes the
@@ -806,16 +904,41 @@ export class Room {
     } else if (m.t === "cat") {
       if (typeof m.id !== "string" || !CAT_IDS.includes(m.id)) return;
       const now = Date.now();
-      const cats = (await this.state.storage.get("cats")) || {};
+      const [cats, rides] = await Promise.all([
+        this.state.storage.get("cats").then((v) => v || {}),
+        this.state.storage.get("cat-rides").then((v) => v || {}),
+      ]);
       const c = cats[m.id] || { at: 0, until: 0, lost: 0 };
       if (now < c.until + CAT_REST_MS) return;
-      // a cat riding someone's head cannot be fed until it hops back down
-      const rides = (await this.state.storage.get("cat-rides")) || {};
-      if (rides[m.id]?.playerId && rides[m.id].until > now) return;
+      // a cat actively riding someone's head cannot be fed until it hops back down
+      // (a roaming cat with an invisible future staggered auto-ride can still be fed)
+      if (rides[m.id]?.playerId && rides[m.id].at <= now && rides[m.id].until > now) return;
+      const hadPendingSelf = !!(rides[m.id]?.playerId && rides[m.id].at > now && rides[m.id].until > now);
+      const playerBusy = Object.entries(rides).some(
+        ([otherId, r]) => otherId !== m.id && r?.playerId === p.id && r.until > now && (r.at <= now || cats[otherId]?.until > now),
+      );
       const fed = { at: now, until: now + CAT_SIT_MS, lost: c.lost + (c.until - c.at) };
       cats[m.id] = fed;
-      await this.state.storage.put("cats", cats);
+      const cancelled = [];
+      let ride = null;
+      if (!playerBusy && Math.random() < CAT_FEED_RIDE_CHANCE) {
+        for (const [otherId, r] of Object.entries(rides)) {
+          if (otherId !== m.id && r?.playerId === p.id && r.at > now && r.until > now && !(cats[otherId]?.until > now)) {
+            delete rides[otherId];
+            cancelled.push({ t: "cat-ride", id: otherId, playerId: null, at: now, until: now });
+          }
+        }
+        const phrase = Math.floor(Math.random() * 1000);
+        ride = { playerId: p.id, at: fed.until, until: fed.until + CAT_RIDE_MS, phrase };
+        rides[m.id] = ride;
+      } else if (hadPendingSelf) {
+        delete rides[m.id];
+        cancelled.push({ t: "cat-ride", id: m.id, playerId: null, at: now, until: now });
+      }
+      await this.state.storage.put(ride || cancelled.length ? { cats, "cat-rides": rides } : { cats });
       say({ t: "cat", id: m.id, ...fed, phrase: Math.floor(Math.random() * 1000) });
+      for (const msg of cancelled) say(msg);
+      if (ride) say({ t: "cat-ride", id: m.id, ...ride });
     } else if (m.t === "hold") {
       // what the player holds; the client draws it on someone seated, and the coffee or cigarette also on someone standing still
       p.hold = [1, 2, 3, 4].includes(m.item) ? m.item : 0;
@@ -837,9 +960,11 @@ export class Room {
     } else if (m.t === "auth") {
       if (!(await this.isAdmin(ws, p, m.password))) return;
       // everyone sees who the admin is (badge over the name, colour in the chat)
-      p.admin = true;
-      ws.serializeAttachment(p);
-      say({ t: "admin", id: p.id });
+      const current = ws.deserializeAttachment();
+      if (!current || current.left || ws.readyState !== 1) return;
+      current.admin = true;
+      ws.serializeAttachment(current);
+      say({ t: "admin", id: current.id });
       if (!m.quiet) ws.send(JSON.stringify({ t: "admin-ok" }));
     } else if (m.t === "who") {
       if (!(await this.isAdmin(ws, p, m.password))) return;
@@ -869,10 +994,15 @@ export class Room {
       if (s.repeats > REPEAT_LIMIT) return this.strike(ws, p.ip);
       s.lastText = text;
       s.lastAt = now;
+      // the global chat reaches every scene (the main one: there are few people, and they shouldn't be
+      // split by where they stand); the local one, this scene only
+      const local = m.scope === "local";
       const msg = { id: p.id, name: p.name, text, at: now, ...(p.color && { color: p.color }), ...(p.admin && { admin: true }), ...(p.prs > 0 && { prs: p.prs }), ...(p.acct != null && { n: p.acct }) };
-      say({ t: "chat", ...msg });
+      const scope = local ? "local" : "global";
+      this.broadcast({ t: "chat", scope, ...msg }, null, local ? room : undefined);
       this.stat("chat", p);
-      await this.saveHistory([...(await this.history(room)), msg], room);
+      const key = local ? room : GLOBAL;
+      await this.saveHistory([...(await this.history(key)), msg], key);
     }
   }
 
@@ -1077,7 +1207,7 @@ export class Room {
     const ips = new Set([target.ip]);
     // a banned player's messages leave the history too
     const gone = new Set(sockets.map((w) => w.deserializeAttachment()).filter((q) => q && ips.has(q.ip)).map((q) => q.id));
-    for (const room of ROOMS) await this.saveHistory((await this.history(room)).filter((m) => !gone.has(m.id)), room);
+    for (const room of [...ROOMS, GLOBAL]) await this.saveHistory((await this.history(room)).filter((m) => !gone.has(m.id)), room);
     const until = Date.now() + (action === "ban" ? BAN_MS : KICK_MS);
     for (const ip of ips) await this.state.storage.put("ban:" + ip, until);
     const msg = action === "ban" ? "you were banned from the room" : "you were kicked, come back later";
@@ -1087,6 +1217,7 @@ export class Room {
       this.leave(w, 4003, action);
     }
     await this.syncHeartbeatAlarm();
+    await this.tttQueue;
     tell(`${action === "ban" ? "banned" : "kicked"} ${name}`);
   }
 
@@ -1112,7 +1243,7 @@ export class Room {
   }
 
   // kept in storage so it survives the object sleeping (hibernation)
-  // each scene has its own chat history ("chat" is the town's, as before there were scenes)
+  // each scene has its own local chat history, and the game one global history (see historyKey)
   async history(room = HOME) {
     const all = (await this.state.storage.get(historyKey(room))) || [];
     return all.filter((m) => m.at > Date.now() - HISTORY_MS);
@@ -1174,36 +1305,97 @@ export class Room {
     }
     for (const ws of stale) this.leave(ws, 1000, "heartbeat timeout");
     await this.maybeStartCatRide(Date.now());
+    await this.maybeStartOwlVisit(Date.now());
     if (this.openSockets().length > 0) await this.state.storage.setAlarm(Date.now() + HEARTBEAT_CHECK_MS);
+    await this.tttQueue;
   }
-  // Server-only cat-on-head lottery: picks a random online player on the heartbeat alarm,
-  // avoiding players already carrying another cat and launching at most one new ride per tick.
+  // Server-only cat-on-head lottery: picks random online players on the heartbeat alarm,
+  // shuffling cat order, staggering jumps across CAT_RIDE_STAGGER_MS, and avoiding players
+  // already carrying (or scheduled to carry) a cat.
   async maybeStartCatRide(now) {
     const players = this.players(HOME); // the cats only climb on someone who is in the town
     if (!players.length) return;
-    const rides = (await this.state.storage.get("cat-rides")) || {};
-    const cats = (await this.state.storage.get("cats")) || {};
-    const occupied = new Set(
-      Object.values(rides)
-        .filter((r) => r?.playerId && r.until > now)
-        .map((r) => r.playerId),
-    );
+    const [rides, cats] = await Promise.all([
+      this.state.storage.get("cat-rides").then((v) => v || {}),
+      this.state.storage.get("cats").then((v) => v || {}),
+    ]);
+    const occupied = await this.headsTaken(now, rides);
     const available = players.filter((p) => !occupied.has(p.id));
     if (!available.length) return;
-    let changed = false;
-    for (const id of CAT_IDS) {
+    const order = [...CAT_IDS];
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    const winners = [];
+    for (const id of order) {
+      if (!available.length) break;
       const r = rides[id];
       if (r && now < r.until + CAT_RIDE_EVERY_MS) continue;
       if (cats[id]?.until > now) continue;
+      if (Math.random() >= CAT_RIDE_CHANCE) continue;
+      const [pick] = available.splice(Math.floor(Math.random() * available.length), 1);
+      winners.push({ id, pick });
+    }
+    if (!winners.length) return;
+    const slice = CAT_RIDE_STAGGER_MS / winners.length;
+    const margin = Math.min(2_000, slice * 0.15);
+    const started = [];
+    for (let i = 0; i < winners.length; i++) {
+      const { id, pick } = winners[i];
+      const offset = Math.floor(i * slice + Math.random() * Math.max(1, slice - margin));
+      const at = now + offset;
+      const phrase = Math.floor(Math.random() * 1000);
+      const ride = { playerId: pick.id, at, until: at + CAT_RIDE_MS, phrase };
+      rides[id] = ride;
+      started.push({ t: "cat-ride", id, ...ride });
+    }
+    await this.state.storage.put("cat-rides", rides);
+    for (const msg of started) this.broadcast(msg, null, HOME);
+  }
+  // players with a cat or an owl on their head: one animal per head
+  async headsTaken(now, rides, visits) {
+    rides ??= (await this.state.storage.get("cat-rides")) || {};
+    visits ??= (await this.state.storage.get("owl-visits")) || {};
+    return new Set(
+      [...Object.values(rides), ...Object.values(visits)]
+        .filter((r) => r?.playerId && r.until > now)
+        .map((r) => r.playerId),
+    );
+  }
+  // the owls' turn of the same lottery: at most one owl lands on a head per tick
+  async maybeStartOwlVisit(now) {
+    const players = this.players(HOME); // the owls are the town's too
+    if (!players.length) return;
+    const visits = (await this.state.storage.get("owl-visits")) || {};
+    const occupied = await this.headsTaken(now, undefined, visits);
+    const available = players.filter((p) => !occupied.has(p.id));
+    if (!available.length) return;
+    for (const id of OWL_IDS) {
+      const v = visits[id];
+      if (v && now < v.until + OWL_VISIT_EVERY_MS) continue;
       if (Math.random() > CAT_RIDE_CHANCE) continue;
       const pick = available[Math.floor(Math.random() * available.length)];
-      const ride = { playerId: pick.id, at: now, until: now + CAT_RIDE_MS };
-      rides[id] = ride;
-      changed = true;
-      this.broadcast({ t: "cat-ride", id, ...ride, phrase: Math.floor(Math.random() * 1000) }, null, HOME);
-      break;
+      visits[id] = { playerId: pick.id, at: now, until: now + OWL_VISIT_MS };
+      this.broadcast({ t: "owl", id, ...visits[id] }, null, HOME);
+      await this.state.storage.put("owl-visits", visits);
+      return;
     }
-    if (changed) await this.state.storage.put("cat-rides", rides);
+  }
+  async clearOwlVisitFor(playerId) {
+    const visits = await this.state.storage.get("owl-visits");
+    if (!visits || typeof visits !== "object") return;
+    const now = Date.now();
+    let changed = false;
+    for (const id of OWL_IDS) {
+      const v = visits[id];
+      if (v?.playerId === playerId && v.until > now) {
+        visits[id] = { playerId: null, at: v.at, until: now };
+        changed = true;
+        this.broadcast({ t: "owl", id, playerId: null, at: now, until: now }, null, HOME);
+      }
+    }
+    if (changed) await this.state.storage.put("owl-visits", visits);
   }
   async clearCatRideFor(playerId) {
     const rides = await this.state.storage.get("cat-rides");
@@ -1213,7 +1405,8 @@ export class Room {
     for (const id of CAT_IDS) {
       const r = rides[id];
       if (r?.playerId === playerId && r.until > now) {
-        rides[id] = { playerId: null, at: r.at, until: now };
+        if (r.at > now) delete rides[id];
+        else rides[id] = { playerId: null, at: r.at, until: now };
         changed = true;
         this.broadcast({ t: "cat-ride", id, playerId: null, at: now, until: now }, null, HOME);
       }
@@ -1238,17 +1431,28 @@ export class Room {
         break;
       }
     }
+    await this.tttQueue;
     return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   }
 
   async webSocketClose(ws, code, reason) {
     this.leave(ws, code, reason);
     await this.syncHeartbeatAlarm();
+    await this.tttQueue;
   }
   async webSocketError(ws) {
     this.leave(ws, 1000, "error");
     await this.syncHeartbeatAlarm();
+    await this.tttQueue;
   }
+  replaceOthers(ws, key) {
+    for (const other of this.openSockets()) {
+      if (other === ws || other.deserializeAttachment()?.key !== key) continue;
+      try { other.send(JSON.stringify({ t: "replaced" })); } catch {}
+      this.leave(other, 4004, "replaced");
+    }
+  }
+
   leave(ws, code = 1000, reason = "") {
     if (this.leftSockets.has(ws)) {
       safeClose(ws, code, reason);
@@ -1257,6 +1461,8 @@ export class Room {
     this.leftSockets.add(ws);
     const p = ws.deserializeAttachment();
     if (p && !p.left) {
+      const wasTttSeat = isTttSeat(p.seat);
+      p.seat = -1;
       p.left = true;
       try { ws.serializeAttachment(p); } catch {}
       if (p.joinedAt) this.stat("leave", p, [Math.round((Date.now() - p.joinedAt) / 1000)]);
@@ -1265,7 +1471,12 @@ export class Room {
       if (p.joinedAt) {
         this.broadcast({ t: "left", id: p.id }, ws, roomOf(p));
         this.clearCatRideFor(p.id).catch(() => {});
+        this.clearOwlVisitFor(p.id).catch(() => {});
         if (p.acct != null) this.presence(p.acct, false).catch(() => {});
+      }
+      if (wasTttSeat) {
+        const work = this.queueTtt(() => this.syncTttAndBroadcast());
+        this.state.waitUntil?.(work);
       }
     } else {
       safeClose(ws, code, reason);
