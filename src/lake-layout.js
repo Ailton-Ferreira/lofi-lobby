@@ -167,7 +167,7 @@ export function lakeLayout(seed = 20261127) {
   const edge = (c, r) => r >= 23 || (c <= 0 && r >= 19) || c >= 20 || (r <= 1 && c >= 13);
   for (let r = -4; r < ROWS + 4; r++)
     for (let c = -4; c < COLS + 4; c++) {
-      const inside = r < ROWS && c >= 0 && c < COLS;
+      const inside = r >= 0 && r < ROWS && c >= 0 && c < COLS;
       if (inside && !edge(c, r)) continue;
       if (!inside && (c < 0 ? r < 17 : r < 0 && c < 13)) continue; // west is the lake, north the cliff
       if (c >= PORTAL_COLS[0] - 1 && c <= PORTAL_COLS[1] + 1 && r >= 17) continue; // the path in
