@@ -275,8 +275,9 @@ export function createRps(game) {
   }
 
   // 1, 2, 3: rock, paper, scissors, while a round waits for your pick
+  const picking = () => !!match && !match.waiting && !match.over && !match.mine && !match.sending;
   addEventListener("keydown", (e) => {
-    if (!match || match.waiting || match.over || match.mine || match.sending || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!picking() || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (!KEYS[e.key] || !game.canUseKeys()) return;
     e.preventDefault();
     pickHand(KEYS[e.key]);
@@ -284,6 +285,8 @@ export function createRps(game) {
 
   return {
     onMessage,
+    picking, // a round waits for your hand: 1, 2, 3 are taken
+
     // the buttons for a player's profile: a challenge, for another player in this scene
     actionsFor(seen) {
       const id = seen?.id;
