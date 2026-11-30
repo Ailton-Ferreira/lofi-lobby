@@ -18,7 +18,7 @@ A caught fish in the lake can trigger a whale jump. Every client in the lake mus
 - The event carries one player ID, the bobber's point, and the shared start, jump, and end timestamps. New connections to that scene receive the event only while it is active.
 - The whole animation is worked out from that event and the room's clock. `src/whale-motion.js` (pure, tested) plans the jump and the timeline; `src/whale.js` draws it.
 - `planJump` moves the start away from the shore or the pier until the whale's body fits in open water and picks a landing spot with water all along the way, seeded by the event's start time, so everyone plans the same jump.
-- The versioned `public/assets/whale-poses.png` holds the four poses made from a picture the contributor supplied, reduced to their own pixel size (320x64, 2.5 KB; it was 2172x724, 622 KB). The picture is of Kyogre, a Pokémon character; its author and license are not recorded, so whether it can be used is the owner's call ([CONTRIBUTING](../../CONTRIBUTING.md), item 5). Another four-pose sheet of the same size can take its place without code changes.
+- The versioned `public/assets/whale-poses.png` holds the four poses made from a picture the contributor supplied, reduced to their own pixel size (320x64, 2.5 KB; it was 2172x724, 622 KB). The picture is of Kyogre, a Pokémon character. Another four-pose sheet of the same size can take its place without code changes.
 
 ## Alternatives considered
 
