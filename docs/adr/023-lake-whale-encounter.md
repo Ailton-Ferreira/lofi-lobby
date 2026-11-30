@@ -58,6 +58,6 @@ The same event is used whatever each player's Christmas setting, so one player c
 
 ## Cost
 
-Without a whale: one check a frame, nothing drawn, and the pond's water shader is the original one. During one: the poses change by moving the texture's offset, the water's height is looked up once per event, and the plates, drops and rings are moved in shaders from time values, so no buffer is uploaded while it plays. The shaders are compiled when the event arrives, during its 3 seconds of warning.
+Without a whale: one check a frame, nothing drawn, and the pond's water shader is the original one. During one: the poses change by moving the texture's offset, the water's height is looked up once per event, and the plates, drops and rings are moved in shaders from time values, so no buffer is uploaded while it plays. The see-through pieces are drawn in one pass (`forceSinglePass`): three.js would draw the two-sided ones twice and look their shader up again both times, on every frame. The shaders are compiled when the event arrives, during its 3 seconds of warning.
 
 Developer previews (dev builds only): `?whale-preview=lobby`, `ice`, `lago` or `lago-ice`, with `&spot=x,z` for the bobber.

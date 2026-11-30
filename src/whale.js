@@ -11,6 +11,9 @@ const ICE = new THREE.Color().setRGB(0.42, 0.53, 0.65); // the frozen pond's col
 const THICK = 0.4; // of the ice
 const UP = 0.03; // how far over the water the flat pieces lie, so they don't fight it for the pixel
 
+// forceSinglePass, on everything see-through here: three.js otherwise draws what is see-through and two-sided
+// twice, looking its shader up again both times, on every frame.
+
 // ---- Ice ----
 
 /** The plates of one hole, cut out of the same pieces as its cracks and its rim: one mesh, one draw. */
@@ -93,6 +96,7 @@ function holeGeometry(pieces) {
 // to bob in the hole, and drawn together again as it freezes over.
 const PLATE_GLSL = `attribute vec2 aHome; attribute vec3 aRand;
 uniform float uSince, uBump, uHeal;
+varying float vLoose; // 1 loose; on whole ice, only as much as a knock lifts it there
 vec3 plateMove; mat3 plateTurn; float plateScale;
 void movePlate() {
   float d = clamp(length(aHome) / ${HOLE_R.toFixed(1)}, 0.0, 1.0);
@@ -108,6 +112,7 @@ void movePlate() {
   angle *= broken; y *= broken; drift *= broken;
   plateScale = mix(1.0, 0.62 + 0.2 * aRand.y, smoothstep(0.0, 0.5, f) * broken);
   y += uBump * (1.0 - d) * 0.7;
+  vLoose = uSince >= 0.0 ? 1.0 : smoothstep(0.0, 0.6, uBump * (1.0 - d));
   plateMove = vec3(aHome.x + drift.x, y, aHome.y + drift.y);
   vec3 ax = vec3(away.y, 0.0, -away.x); // tumbles outward
   float c = cos(angle), s = sin(angle), k = 1.0 - c;
@@ -116,15 +121,19 @@ void movePlate() {
 
 function createHole(pieces, shared, holeMaterial) {
   const u = { uSince: { value: -1 }, uBump: { value: 0 }, uHeal: { value: 0 }, uReach: { value: 0 } };
-  const plateMat = new THREE.MeshLambertMaterial({ color: ICE, emissive: "#3f6d94", emissiveIntensity: 0.35, vertexColors: true, transparent: true, side: THREE.DoubleSide });
+  const plateMat = new THREE.MeshLambertMaterial({ color: ICE, emissive: "#3f6d94", emissiveIntensity: 0.35, vertexColors: true, transparent: true, side: THREE.DoubleSide, forceSinglePass: true });
   plateMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uSince: u.uSince, uBump: u.uBump, uHeal: u.uHeal });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\n" + PLATE_GLSL)
       .replace("#include <beginnormal_vertex>", "movePlate();\nvec3 objectNormal = plateTurn * normal;")
       .replace("#include <begin_vertex>", "vec3 transformed = plateTurn * (position * plateScale) + plateMove;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vLoose;")
+      .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vLoose < 0.02) discard;")
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= vLoose;");
   };
-  const crackMat = new THREE.MeshLambertMaterial({ color: "#eaf6ff", emissive: "#9fc4e0", emissiveIntensity: 0.12, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const crackMat = new THREE.MeshLambertMaterial({ color: "#eaf6ff", emissive: "#9fc4e0", emissiveIntensity: 0.12, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   crackMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uSince: u.uSince, uReach: u.uReach });
     shader.vertexShader = shader.vertexShader
@@ -308,7 +317,7 @@ transformed.y += uBend * (tail * tail * 3.2 - head * head * 1.6);`,
       );
   };
   const body = new THREE.Mesh(new THREE.PlaneGeometry(SIZE.w, SIZE.h, 12, 1), bodyMat);
-  const shadeMat = new THREE.MeshBasicMaterial({ map: shade, color: "#04101f", transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
+  const shadeMat = new THREE.MeshBasicMaterial({ map: shade, color: "#04101f", transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide, forceSinglePass: true });
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(SIZE.w, SIZE.h * 0.8).rotateX(-Math.PI / 2), shadeMat);
   shadow.renderOrder = 2;
 

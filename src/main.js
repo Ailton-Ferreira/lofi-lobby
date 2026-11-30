@@ -399,6 +399,7 @@ const openWaters = [];
 const openWater = () => {
   const m = waterMaterial.clone();
   m.onBeforeCompile = waterShader({ value: 0 });
+  m.forceSinglePass = true; // flat: one pass is enough
   openWaters.push(m);
   return m;
 };
@@ -5988,7 +5989,7 @@ function loop() {
   houseLights?.update(performance.now() / 1000, dayAmount);
   christmasTree?.update(performance.now() / 1000, dayAmount);
   stones.update(dt);
-  if (pondBox && sceneId === HOME && !pondFrozen) fish.update(roomNow(), pondBox); // the town pond's fish: not under the ice, not in another scene
+  if (pondBox && sceneId === HOME && !showIce) fish.update(roomNow(), pondBox); // the town pond's fish: not under the ice, not in another scene
   updateFireflies();
   let dx = 0,
     dz = 0;
