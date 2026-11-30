@@ -354,6 +354,10 @@ export function createLake(kit) {
     (m, i, r) => place(m, i, r.x, r.y + 0.2, r.z, r.x, r.s));
 
   // ---- seats: the town's benches, picnic tables and the swing, all on the town's bench size ----
+  // their own materials, left whole by the see-through circle like the town's benches (ADR 021)
+  const seatMat = keep(atlasMat.clone());
+  const ropeMat = keep(headMat.clone());
+  seatMat.userData.noSeeThrough = ropeMat.userData.noSeeThrough = true;
   const seatBoxes = []; // they hide whoever stands behind them (main.js, updateOcclusion)
   const boxOf = (o) => (o.updateMatrixWorld(true), new THREE.Box3().setFromObject(o));
   for (const b of layout.benches) {
@@ -374,8 +378,8 @@ export function createLake(kit) {
     ]),
     onTile(new THREE.BoxGeometry(0.5, 0.45, 0.5), ATLAS.red).translate(0, 2.7, 0),
   ]));
-  const tables = instanced(tableGeo, atlasMat, layout.tables, (m, i, t) => place(m, i, t.x, 0, t.z));
-  instanced(cross(ATLAS.flowerBlue), atlasMat, layout.tables, (m, i, t) => place(m, i, t.x, 2.9, t.z, 0.4, 1.1), false);
+  const tables = instanced(tableGeo, seatMat, layout.tables, (m, i, t) => place(m, i, t.x, 0, t.z));
+  instanced(cross(ATLAS.flowerBlue), seatMat, layout.tables, (m, i, t) => place(m, i, t.x, 2.9, t.z, 0.4, 1.1), false);
   // only the top: someone on the far bench is behind it (it hides their legs), someone on the near
   // bench is in front of it
   for (const t of layout.tables) seatBoxes.push(new THREE.Box3(V(t.x - 2.4, 0, t.z - 1.15), V(t.x + 2.4, 2.5, t.z + 1.15)));
@@ -385,7 +389,7 @@ export function createLake(kit) {
   const swing = new THREE.Group();
   swing.position.set(layout.swing.x, 0, layout.swing.z);
   const beam = (w, h, d, x, y, z, rz = 0, rx = 0, tile = ATLAS.planks) => {
-    const b = new THREE.Mesh(keep(onTile(new THREE.BoxGeometry(w, h, d), tile)), atlasMat);
+    const b = new THREE.Mesh(keep(onTile(new THREE.BoxGeometry(w, h, d), tile)), seatMat);
     b.position.set(x, y, z);
     b.rotation.set(rx, 0, rz);
     b.castShadow = b.receiveShadow = true;
@@ -399,7 +403,7 @@ export function createLake(kit) {
   const seat = new THREE.Group();
   seat.position.set(0, TOP, 0);
   const plank = (w, h, d, x, y, z, rx = 0, tile = ATLAS.plankLight) => {
-    const b = new THREE.Mesh(keep(onTile(new THREE.BoxGeometry(w, h, d), tile)), atlasMat);
+    const b = new THREE.Mesh(keep(onTile(new THREE.BoxGeometry(w, h, d), tile)), seatMat);
     b.position.set(x, y, z);
     b.rotation.x = rx;
     b.castShadow = b.receiveShadow = true;
@@ -410,7 +414,7 @@ export function createLake(kit) {
   plank(4.5, 0.36, 0.14, 0, 2.0 - TOP, -0.78, -0.08, ATLAS.planks);
   plank(4.5, 0.36, 0.14, 0, 2.55 - TOP, -0.83, -0.08);
   for (const x of [-2.1, 2.1]) {
-    const rope = new THREE.Mesh(keep(new THREE.BoxGeometry(0.08, TOP - 1.5, 0.08).translate(0, -(TOP - 1.5) / 2, 0)), headMat);
+    const rope = new THREE.Mesh(keep(new THREE.BoxGeometry(0.08, TOP - 1.5, 0.08).translate(0, -(TOP - 1.5) / 2, 0)), ropeMat);
     rope.position.x = x;
     seat.add(rope);
   }

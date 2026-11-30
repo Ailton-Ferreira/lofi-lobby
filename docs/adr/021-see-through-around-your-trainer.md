@@ -18,7 +18,7 @@ The part of an object **in front of you and inside a circle around you** is draw
 - Only fragments **nearer the camera than you** (world `z` past your feet, since the camera looks down `-z`) and **above your feet** are cut. The ground you walk on and whatever stands behind you are never cut.
 - The circle follows your trainer only: one set of uniforms (screen center and radius, your `z` and feet height), updated once a frame before drawing.
 - The trainers and animals (drawn at their feet's depth, [ADR 003](003-sprites-take-the-depth-of-the-feet.md)) are marked `userData.noSeeThrough` and left alone, as are transparent materials (water, glows).
-- Benches are left alone too (their own materials, marked the same way): they are low and hide nobody, and whoever sits on one stays whole.
+- Seats are left alone too (their own materials, marked the same way): the benches, and the lake's picnic tables and swing. They are low and hide nobody, and whoever sits on one stays whole.
 - Shadows use their own depth materials, so they stay whole.
 
 ## Alternatives considered
