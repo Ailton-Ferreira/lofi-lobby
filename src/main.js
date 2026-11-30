@@ -8,7 +8,8 @@ import { createRps } from "./rps.js";
 import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
 import { createQualityPanel } from "./quality-ui.js";
 import { createBoard, setupWall } from "./board.js";
-import { setupNews } from "./news.js";
+import { NEWS_NEAR, createNewsstand, setupNews } from "./news.js";
+import { createFairSign } from "./fair-sign.js";
 import { createStones } from "./stones.js";
 import { createEmotes, createEmotePicker } from "./emotes.js";
 import { EMOTE_EVERY_MS, emoteIndex } from "./emote-list.js";
@@ -293,10 +294,13 @@ function fitCamera() {
   const tall = THREE.MathUtils.clamp(innerHeight / 820, 1, CAM_SCREEN_MAX);
   camFit = narrow * tall;
 }
-function zoomBy(factor) {
-  camZoom = THREE.MathUtils.clamp(camZoom * factor, ZOOM_MIN, ZOOM_MAX);
+// One zoom for every scene: the Lago zooms exactly like the town (it used to stop at the usual distance).
+const zoomNow = () => camZoom;
+function setZoom(z) {
+  camZoom = THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
   try { localStorage.setItem("zoom", camZoom.toFixed(3)); } catch {}
 }
+const zoomBy = (factor) => setZoom(zoomNow() * factor);
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
@@ -427,6 +431,20 @@ function prepareTown(fbx) {
       if (o.isMesh && /mailbox|sign|fence/i.test(o.name))
         solidBoxes.push(new THREE.Box3().setFromObject(o));
     });
+    fairSign.root.position.y = groundHeight(fairSign.posts[0].x, fairSign.posts[0].z);
+    // nobody walks through it: the board comes down to knee height
+    solidBoxes.push(new THREE.Box3(
+      new THREE.Vector3(fairSign.posts[0].x - 0.55, 0, fairSign.posts[0].z - 0.3),
+      new THREE.Vector3(fairSign.posts[1].x + 0.55, 6, fairSign.posts[1].z + 0.3),
+    ));
+    newsstand.root.position.y = groundHeight(NEWSSTAND_AT[0], NEWSSTAND_AT[1]);
+    newsstand.root.updateMatrixWorld(true);
+    newsstand.marker.updateMatrixWorld(true);
+    // nobody walks through it (its counter and back wall; the marker over it is not part of the box)
+    solidBoxes.push(new THREE.Box3(
+      new THREE.Vector3(NEWSSTAND_AT[0] - 2.15, 0, NEWSSTAND_AT[1] - 0.65),
+      new THREE.Vector3(NEWSSTAND_AT[0] + 2.15, 7, NEWSSTAND_AT[1] + 0.9),
+    ));
     placeLampPairs();
     applyLook(currentLook); // the pond pair's softer light
     candles.position.y = groundHeight(candles.position.x, candles.position.z);
@@ -457,16 +475,15 @@ let pond = null; // the plan on the town's grid, once the town is in place
 const POND_STONES = ["#8f8a80", "#7b766d", "#a19a8c", "#6f6a62"].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }));
 const pondBankMaterial = new THREE.MeshLambertMaterial({ color: "#5f4a33", flatShading: true });
 const pondBedMaterial = new THREE.MeshLambertMaterial({ color: "#23404f" });
-// pines around the pond (x, z, size, turn): the model's inner row goes on down each side (it stopped at the
-// old fair), smaller ones between it and the water, and a few on the slope to the fair
+// pines around the pond (x, z, size, turn): small ones between the side ways and the outer rows, and at
+// the pond's top corners, never on the ways down (the town is busy: they stay wide open)
 const POND_GROVE = [
-  ...[30.8, 35.9, 41, 46.2].flatMap((z) => [[-26.9, z, 1, 0], [26.9, z, 1, 0]]),
-  [-21.5, 30.5, 0.55, 1.3], [-22.5, 50.5, 0.6, 0.9], [-25.5, 58.5, 0.75, 2.6], [-17.5, 58.5, 0.5, 0.3],
-  [21.5, 31.5, 0.6, 0.2], [24, 52.5, 0.55, 1.7], [24.5, 59, 0.7, 1.1], [18.5, 58.8, 0.5, 2.4],
-  [-8, 61.5, 0.55, 0.5], [9.5, 61, 0.6, 2.2],
+  [-27.6, 33, 0.55, 1.3], [-27.6, 43.5, 0.5, 0.4], [-27.6, 54, 0.55, 2.2],
+  [27.6, 33.5, 0.5, 0.2], [27.6, 44, 0.55, 1.7], [27.6, 54.5, 0.5, 2.9],
+  [-15.5, 26.5, 0.5, 0.9], // the newsstand stands at the other corner
 ];
-// clumps of the model's flowers along the shore (x, z)
-const POND_FLOWERS = [[-20.5, 34], [-22.5, 42], [-20, 49.5], [-14.5, 60], [-3, 60.5], [4, 59.5], [16.5, 60], [21.5, 47.5], [22, 39], [19.5, 32.5], [-17, 28], [16, 28]];
+// clumps of the model's flowers along the shore and beside the side ways, off them (x, z)
+const POND_FLOWERS = [[-17.6, 30.2], [-17.6, 49], [-27, 38.5], [-27, 49], [-3, 60], [4, 59.5], [8.5, 60.2], [12.5, 59.6], [18.8, 47.5], [27, 39], [17.6, 30.5], [27, 49.5], [-12.5, 26], [12.3, 29.6]];
 function reshapeTown(root) {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3(),
@@ -516,6 +533,8 @@ function reshapeTown(root) {
     c.updateMatrixWorld(true);
     return c;
   };
+  // the old pond's rim piece goes on at the Lago, whose wild shore is built from it (lakeKit): kept first
+  oldPondRim = pieceOf(root, /pCube/);
   // out: the old pond (water, rim, its sunken tiles), the ground under the new one, and the pines
   // standing in the pond or in the way south (the fair's clearings take out their own)
   for (const o of [...waterMeshes, ...edgeMeshes, ...rim]) o.removeFromParent();
@@ -526,7 +545,8 @@ function reshapeTown(root) {
     const sunk = t.top < top - 0.01 && t.x > POND.keep.x0 - 1 && t.x < POND.keep.x1 + 1 && t.z > POND.keep.z0 - 1 && t.z < POND.keep.z1 + 1;
     if (pond.water.has(k) || sunk) t.o.removeFromParent(), byCell.delete(k);
   }
-  for (const p of pines) if (pond.inside(p.x, p.z) || (p.z > 28 && Math.abs(p.x) < 30)) p.o.removeFromParent();
+  // (the model's inner row stops before the side ways: its last pine would hang over them)
+  for (const p of pines) if (pond.inside(p.x, p.z) || (p.z > 23 && Math.abs(p.x) < 30)) p.o.removeFromParent();
   // the ground: every cell of the grid that has no tile yet, from the old pond down to the end
   const xs = tiles.map((t) => t.x);
   const [i0] = pond.cell(Math.min(...xs), 0),
@@ -540,7 +560,7 @@ function reshapeTown(root) {
       if (pond.water.has(k)) continue;
       const path = pathTile(x, z);
       const had = byCell.get(k);
-      if (had && !(path && had.z > 50)) continue; // the model's own ground stays
+      if (had && !path) continue; // the model's own ground stays, but where a way goes
       if (had) had.o.removeFromParent();
       byCell.set(k, { o: copyOf(path ? sand : grass, x, z) });
     }
@@ -605,6 +625,7 @@ function reshapeTown(root) {
   root.updateMatrixWorld(true);
 }
 let islandPine = null; // the Christmas tree, in December
+let oldPondRim = null; // the model's pond rim, taken out of the town but still the Lago's shore
 
 // ---- The fair: carousel and Ferris wheel ----
 // The pines standing where the rides go (on the fair's terrace, below the pond) come out of the town
@@ -1110,8 +1131,8 @@ const FAIR_POSTS = [
   [25, 69, WHEEL],
   [8.5, 85.5, WHEEL],
   // the pond's south shore, lighting the water from the fair's side
-  [-17.5, 61.5, POND_MIDDLE],
-  [17.5, 61.5, POND_MIDDLE],
+  [-17.6, 60, POND_MIDDLE],
+  [17.6, 60, POND_MIDDLE],
 ];
 const fairPosts = FAIR_POSTS.map(([x, z, ride]) => {
   const p = createLampPost(x, z);
@@ -1127,6 +1148,11 @@ const lampPostSolids = lampPosts.flatMap((p) => p.children.filter((c) => c.isMes
 const BOARD_AT = [-7.5, 15];
 const board = createBoard(lobbyRoot);
 board.position.set(BOARD_AT[0], 0, BOARD_AT[1]);
+// the newsstand (src/news.js): on the grass at the pond's top right corner, between the water and the side way
+const NEWSSTAND_AT = [16, 26.8];
+const fairSign = createFairSign(lobbyRoot); // the fair's sign, at the side of the way in
+const newsstand = createNewsstand(lobbyRoot);
+newsstand.root.position.set(NEWSSTAND_AT[0], 0, NEWSSTAND_AT[1]);
 
 // ---- Benches ----
 // Built in code (no new art), two seats each, facing the road. A seat is numbered
@@ -1216,9 +1242,10 @@ const BENCH_SPOTS = [
   [-23, 18.5, "right"], // left end of the sand path in front of the houses
   [-4.5, -23.7, "right"], // back of the road, by the big house on the left
   [3, -29, "left"], // right edge of the road at the very back, past the houses
-  // on the pond's sides, among the pines, looking at the water
-  [-21.8, 41.5, "right", true],
-  [21.8, 41.5, "left", true],
+  // on the pond's sides, on the grass between the water and the side ways, looking at the water: at the
+  // middle of the shore's long straight stretch (z 29.5..39.7, src/town-pond.js), clear of its stones
+  [-15.3, 34.6, "right", true],
+  [15.3, 34.6, "left", true],
 ];
 // Where a seat is, and which way the sitter looks (null if that bench doesn't exist)
 function seatSpot(id) {
@@ -1444,6 +1471,8 @@ const fromLook = makeLook(NIGHT_SPEC);
 const targetLook = makeLook(NIGHT_SPEC);
 
 const lampLights = lampPosts.flatMap((p) => p.children.filter((c) => c.isPointLight));
+newsstand.light.userData.dim = 0.55; // the newsstand's lantern: lit and dimmed with the lamps, no shadow
+lampLights.push(newsstand.light);
 const lampGlows = lampPosts.flatMap((p) => p.children.filter((c) => c.isSprite));
 
 // ---- Lamp shadows on demand ----
@@ -3568,7 +3597,7 @@ addEventListener("keydown", (e) => {
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl and + is the browser's own zoom
   if (e.key === "+" || e.key === "=") zoomBy(1 / 1.15);
   if (e.key === "-" || e.key === "_") zoomBy(1.15);
-  if (e.key === "0" && !e.repeat) zoomBy(1 / camZoom); // back to the usual distance (PR #78)
+  if (e.key === "0" && !e.repeat) setZoom(1); // back to the usual distance (PR #78)
 });
 const pinchTouches = new Map(); // pointerId -> { x, y }
 let pinchFrom = null; // { dist, zoom } while two fingers are down
@@ -3581,15 +3610,14 @@ canvasEl.addEventListener("pointerdown", (e) => {
   pinchTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinchTouches.size !== 2) return;
   if (stick.id !== null) releaseStick({ pointerId: stick.id });
-  pinchFrom = { dist: pinchDist(), zoom: camZoom };
+  pinchFrom = { dist: pinchDist(), zoom: zoomNow() };
   try { canvasEl.setPointerCapture(e.pointerId); } catch {} // keeps the pinch if the finger slides over the HUD
 });
 canvasEl.addEventListener("pointermove", (e) => {
   if (!pinchTouches.has(e.pointerId)) return;
   pinchTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (!pinchFrom || pinchTouches.size !== 2) return;
-  camZoom = pinchFrom.zoom; // fingers apart bring the town closer
-  zoomBy(pinchFrom.dist / pinchDist());
+  setZoom(pinchFrom.zoom * (pinchFrom.dist / pinchDist())); // fingers apart bring the town closer
 });
 const endPinch = (e) => {
   pinchTouches.delete(e.pointerId);
@@ -5238,12 +5266,47 @@ const wall = setupWall({
   // a writer's name on the wall: their profile (an account's if they wrote it logged in, else their name and look)
   openAuthor: ({ name, gender, n }) => social.openProfile(n, { name, gender }),
 });
+// Which side the chat is on: the right, or the left with the cards mirrored (index.html, body.chat-left).
+// Only for you, remembered.
+{
+  const side = document.querySelector("#chat-side");
+  const set = (left) => {
+    document.body.classList.toggle("chat-left", left);
+    side.classList.toggle("on", left);
+  };
+  try { set(localStorage.getItem("chat-side") === "left"); } catch {}
+  side.addEventListener("click", () => {
+    const left = !document.body.classList.contains("chat-left");
+    set(left);
+    try { localStorage.setItem("chat-side", left ? "left" : "right"); } catch {}
+    side.blur();
+    dispatchEvent(new Event("resize")); // floating panels (emotes, graphics) find their buttons again
+  });
+}
 // the news board: announcements and what is new (each merged pull request)
 const news = setupNews({
   adminPassword: () => { try { return localStorage.getItem("admin-password") || ""; } catch { return ""; } },
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
   openProfile: (n) => social.openProfile(n), // an author's profile in the game
+  onUnseen: (unseen) => (newsstand.marker.visible = unseen), // the gold marker over the stand
 });
+const newsPrompt = Object.assign(document.createElement("button"), { id: "news-prompt", type: "button" });
+newsPrompt.innerHTML = MOBILE ? "tap to read the news" : "<kbd>E</kbd> read the news";
+newsPrompt.addEventListener("click", () => news.show());
+document.body.append(newsPrompt);
+const nearNewsstand = () =>
+  sceneId === HOME && Math.hypot(pos.x - newsstand.root.position.x, pos.z - newsstand.root.position.z - 1) < NEWS_NEAR;
+function updateNewsPrompt() {
+  const show = eNow === "news";
+  newsPrompt.classList.toggle("on", show);
+  const m = newsstand.marker;
+  if (m.visible) (m.rotation.y = performance.now() / 700), (m.position.y = 7.7 + Math.sin(performance.now() / 450) * 0.18);
+  if (!show) return;
+  const s = newsstand.root.position;
+  _v.set(s.x, s.y + 7.4, s.z).project(camera);
+  newsPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  newsPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 // accounts, profiles, friends and private chat
 const social = setupSocial({
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
@@ -5703,7 +5766,7 @@ let townKit = null; // pieces of the town the lake reuses (its pine, its flower)
 let lobbyWorld = null; // the town's collision data, kept while you're elsewhere
 // the town finished loading (prepareTown): keep its collision data; if you're not there, step back out
 function lobbyReady(town) {
-  townKit = { pine: pieceOf(town, /TreePine/), rim: pieceOf(town, /pCube/) };
+  townKit = { pine: pieceOf(town, /TreePine/), rim: oldPondRim || pieceOf(town, /pCube/) };
   lobbyWorld = {
     meshes: townMeshes,
     box: townBox,
@@ -5977,14 +6040,15 @@ let eNow = null;
  * animal (unless a free table chair is closer), then the nearer of the pond's edge and the free seat.
  * Only that action's prompt shows.
  * @param {number} [seat] nearest free seat, if already known this frame
- * @returns {"fish" | "stand" | "wall" | "capy" | "cat" | "cast" | "sit" | null}
+ * @returns {"fish" | "stand" | "wall" | "news" | "capy" | "cat" | "cast" | "sit" | null}
  */
 function eAction(seat = nearestFreeSeat()) {
-  if (gamePaused || wall.isOpen()) return null;
+  if (gamePaused || wall.isOpen() || news.isOpen()) return null;
   const p = fishing.phase();
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
   if (nearBoard()) return "wall";
+  if (nearNewsstand()) return "news";
   const animal = closestAnimal(isTttSeat(seat) ? seatDistance(seat) : Infinity);
   if (animal) return animal.kind;
   const spot = fishSpot();
@@ -5996,6 +6060,7 @@ function doE(action = eAction()) {
   if (action === "fish") fishing.press();
   else if (action === "cast") fishSpot() && fishing.choose(castHere);
   else if (action === "wall") wall.show();
+  else if (action === "news") news.show();
   else if (action === "capy") feedCapy();
   else if (action === "cat") feedCat(nearCat());
   else if (action === "lucario") interactLucario("pet");
@@ -6003,7 +6068,9 @@ function doE(action = eAction()) {
 }
 addEventListener("keydown", (e) => {
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key.toLowerCase() === "e") doE();
+  if (e.key.toLowerCase() !== "e") return;
+  if (news.isOpen()) news.close(); // E opens the paper at the stand, and puts it down again
+  else doE();
 });
 const fishBtn = document.querySelector("#fish");
 fishBtn.addEventListener("click", (e) => {
@@ -6058,7 +6125,7 @@ function updateFishing() {
 // until they clear it.
 const PROMPT_GAP = 4;
 function stackPrompts() {
-  const shown = [sitPrompt, wallPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt].filter((el) =>
+  const shown = [sitPrompt, wallPrompt, newsPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt].filter((el) =>
     el === sitPrompt ? !el.hidden : el.classList.contains("on"),
   );
   if (!shown.length) return;
@@ -6220,8 +6287,7 @@ function loop() {
   if (running && GENDER === "male") sprite.position.y -= 0.8;
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
   shadow.visible = mySeat < 0; // would float under the hanging feet
-  // the Lago is a small map: zoomed out past the usual distance you'd see where it ends
-  const zoomHere = sceneId === HOME ? camZoom : Math.min(camZoom, 1);
+  const zoomHere = zoomNow(); // the same in every scene
   camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
   camera.position.set(pos.x + slide.x, pos.y, pos.z + slide.z).addScaledVector(CAM_OFFSET, camAway);
   scene.fog.near = fogNear + CAM_DIST * (camAway - 1);
@@ -6256,6 +6322,7 @@ function loop() {
   updateSitPrompt(eNow === "sit" ? freeSeat : -1);
   updateCoasterSign();
   updateWallPrompt();
+  updateNewsPrompt();
   updateStonePrompt();
   stackPrompts();
   requestAnimationFrame(loop);

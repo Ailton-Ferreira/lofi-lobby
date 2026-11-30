@@ -5,7 +5,7 @@
 // few overlapping ellipses: one lobe under the old rectangle (its straight top edge stays, facing
 // the benches on the road), a wide body below it and two smaller lobes, so the shore reads as a
 // shore and not a pool. A small island with a pine sits in it, out of reach. The town goes on south
-// past the pond: grass and pines, and the fair on a terrace at the bottom, framed by a sand walk.
+// past the pond: a sand way down each side, and the fair on a terrace at the bottom, framed by a sand walk.
 
 export const TILE = 100 / 39; // the model's tile, once the town is scaled to 100 long
 
@@ -13,10 +13,10 @@ export const POND = {
   // the old pond's rectangle (the model's), kept as water so its top edge stays where it was
   keep: { x0: -10.3, x1: 10.3, z0: 24.4, z1: 37.2 },
   lobes: [
-    { x: 0, z: 32.5, rx: 16.5, rz: 7.5 },
-    { x: 0, z: 45, rx: 20.5, rz: 10.5 },
-    { x: -14, z: 52, rx: 8.5, rz: 6.5 },
-    { x: 13, z: 51.5, rx: 9.5, rz: 7 },
+    { x: 0, z: 32.5, rx: 14, rz: 7.5 },
+    { x: 0, z: 45, rx: 17.5, rz: 10.5 },
+    { x: -10, z: 52, rx: 7.5, rz: 6 },
+    { x: 10, z: 51.5, rx: 7.5, rz: 6.5 },
   ],
   island: { x: 4, z: 45, rx: 3.2, rz: 2.4 },
   waterY: 0.95, // the surface, a little under the grass (1.28)
@@ -26,8 +26,11 @@ export const POND = {
 // how far south the town now goes (the model ends at 50), and the band of sand paths
 export const SOUTH = {
   z1: 96, // the last row of ground
-  // the fair's walk: a sand frame around the terrace (only on new ground: the model's stays as it is)
+  // a wide way down each side of the pond, from the road in front of the houses to the fair (the town
+  // is busy: there must always be room to walk by the water), and a sand frame around the fair's terrace
   paths: [
+    { x0: -24.5, x1: -19.5, z0: 19.3, z1: 62.5 },
+    { x0: 19.5, x1: 24.5, z0: 19.3, z1: 62.5 },
     { x0: -29, x1: 29, z0: 62.5, z1: 65.5 }, // its top, along the pond's south shore
     { x0: -29, x1: 29, z0: 88, z1: 91 }, // its bottom, behind the station
     { x0: -29, x1: -25.5, z0: 62.5, z1: 91 },

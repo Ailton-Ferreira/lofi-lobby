@@ -49,3 +49,14 @@ test("the distance to the water is 0 on it and grows away from it", () => {
 test("the sand walk is only south of the pond", () => {
   for (const k of plan.water) assert.equal(pathTile(...plan.center(...k.split(",").map(Number))), false);
 });
+
+test("there is a wide way to walk down each side of the pond, from the road to the fair", () => {
+  for (const side of [-1, 1])
+    for (let z = 20; z <= 64; z += 0.5) {
+      // at least 5 units of dry ground between the water and the pines' rows (x = ±27)
+      let dry = 0;
+      for (let x = 12; x <= 26; x += 0.5) if (!plan.inside(side * x, z)) dry += 0.5;
+      assert.ok(dry >= 5, `side ${side} z ${z}: ${dry}`);
+      assert.ok(pathTile(side * 22, z) || z >= 62.5, `sand at ${side * 22},${z}`);
+    }
+});

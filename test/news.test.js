@@ -47,3 +47,18 @@ test("GitHub's webhook counts only with the right signature", async () => {
   assert.equal(await webhookSigned("", body, "sha256=" + hex), false);
   assert.equal(await webhookSigned("s3cret", body, null), false);
 });
+
+test("a pull request's banner is its first picture, only when uploaded to GitHub", async () => {
+  const { prBanner } = await import("../worker/news.js");
+  const up = "https://github.com/user-attachments/assets/ce777c19-7708-4bbd-bd97-0cc485c4d91a";
+  assert.equal(prBanner(`text\n![shot](${up})\n![two](https://github.com/user-attachments/assets/00000000-0000-0000-0000-000000000000)`), up);
+  assert.equal(prBanner(`<img width="793" alt="x" src="${up}" />`), up);
+  assert.equal(prBanner("![x](https://user-images.githubusercontent.com/123/abc-def.png)"), "https://user-images.githubusercontent.com/123/abc-def.png");
+  assert.equal(prBanner("![x](https://evil.example/a.png)"), "");
+  assert.equal(prBanner(`![x](https://evil.example/a.png) ![y](${up})`), ""); // the first one is what counts
+  assert.equal(prBanner(`![x](${up}?x=<script>)`), "");
+  assert.equal(prBanner("![x](javascript:alert(1))"), "");
+  assert.equal(prBanner("no picture"), "");
+  assert.equal(prBanner(null), "");
+  assert.equal(mergedPulls([{ number: 7, title: "t", user: { login: "a" }, merged_at: "2026-11-01T00:00:00Z", body: `![b](${up})` }])[0].banner, up);
+});

@@ -209,7 +209,7 @@ import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQ
 import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
-import { NEWS_FRESH_MS, NOTICES, mergedPulls, newNotice, webhookSigned } from "./news.js";
+import { NEWS_FORMAT, NEWS_FRESH_MS, NOTICES, mergedPulls, newNotice, webhookSigned } from "./news.js";
 
 const DIRS = ["down", "up", "left", "right"];
 const cleanText = (s, max) =>
@@ -1268,7 +1268,7 @@ export class Room {
     await this.state.storage.put("contributors", { counts, at: Date.now(), v: this.env.VERSION?.id || "" });
     const prs = mergedPulls(all);
     const before = (await this.state.storage.get("news-prs"))?.prs?.[0]?.n;
-    await this.state.storage.put("news-prs", { prs, at: Date.now(), v: this.env.VERSION?.id || "" });
+    await this.state.storage.put("news-prs", { prs, at: Date.now(), v: this.env.VERSION?.id || "", f: NEWS_FORMAT });
     if (prs[0] && prs[0].n !== before) this.broadcast({ t: "news" }); // a pull request was merged: open boards read again
     // players already in the room get their new count
     for (const ws of this.openSockets()) {
@@ -1286,7 +1286,7 @@ export class Room {
   // (answered at once with what is stored), or right away when GitHub tells us a pull request was merged.
   async news() {
     const [saved, notices] = await Promise.all([this.state.storage.get("news-prs"), this.state.storage.get("notices")]);
-    const stale = !saved || Date.now() - saved.at > NEWS_FRESH_MS || (saved.v || "") !== (this.env.VERSION?.id || "");
+    const stale = !saved || saved.f !== NEWS_FORMAT || Date.now() - saved.at > NEWS_FRESH_MS || (saved.v || "") !== (this.env.VERSION?.id || "");
     if (stale && Date.now() - this.ghTriedAt > GH_RETRY_MS) this.state.waitUntil(this.readContributors().catch(() => {}));
     const repo = GH_REPO.test(this.env.GITHUB_REPO || "") ? this.env.GITHUB_REPO : "";
     // each author's account in the game, when they have one: their name on the board opens its profile

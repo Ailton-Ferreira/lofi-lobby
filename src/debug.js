@@ -5,44 +5,44 @@ import { createCycleDebugModule } from "./cycle-debug.js";
 
 const HUB_CSS = `
   /* beside the chat: same horizontal gap as #github (20 + 320 + 12), top aligned with #chat */
-  #debug { position: fixed; right: calc(20px + 320px + 12px); top: 20px; z-index: 5; padding: 12px 14px; width: 280px;
-           max-width: min(320px, calc(100vw - 56px)); max-height: min(70vh, calc(100vh - 40px)); overflow-y: auto; }
+  #debug { position: fixed; right: calc(20px + 320px + 12px); top: 20px; z-index: 5; padding: 10px 12px; width: 240px; font-size: 10px; line-height: 1.35;
+           max-width: min(260px, calc(100vw - 56px)); max-height: calc(100vh - 40px); overflow-y: auto; }
   #debug.collapsed { padding: 8px 12px; width: auto; max-height: none; overflow: visible; cursor: pointer; }
   #debug.collapsed:hover { border-color: #ffc95a; }
   #debug.collapsed:hover .dbg-title,
   #debug.collapsed:hover .dbg-mark { color: #ffc95a; }
-  #debug .dbg-head { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+  #debug .dbg-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
   #debug.collapsed .dbg-head { margin-bottom: 0; }
   #debug.collapsed #debug-body { display: none; }
   #debug.collapsed .dbg-back { display: none; }
   #debug .dbg-mark { display: grid; place-items: center; width: 26px; height: 26px; flex-shrink: 0; color: #C4C6D4; pointer-events: none; }
   #debug .dbg-mark svg { display: block; }
-  #debug .dbg-title { flex: 1; font-size: 14px; font-weight: 400; color: #F2F2F5; margin: 0; text-transform: uppercase; letter-spacing: 0.06em; }
-  #debug .dbg-dev { font-size: 10px; color: #ffc95a; }
+  #debug .dbg-title { flex: 1; font-size: 11px; font-weight: 400; color: #F2F2F5; margin: 0; text-transform: uppercase; letter-spacing: 0.06em; }
+  #debug .dbg-dev { font-size: 9px; color: #ffc95a; }
   #debug .dbg-icon { position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; font: inherit; font-size: 12px; line-height: 1;
                      color: #C4C6D4; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; cursor: pointer; flex-shrink: 0; }
   #debug .dbg-icon:hover { border-color: #ffc95a; color: #ffc95a; }
   #debug .dbg-icon[hidden] { display: none; }
   #debug .dbg-menu { display: flex; flex-direction: column; gap: 6px; }
   #debug .dbg-menu[hidden], #debug .dbg-slot[hidden] { display: none; }
-  #debug .dbg-item { display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; padding: 8px 10px;
+  #debug .dbg-item { display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; padding: 6px 8px;
                      color: #F2F2F5; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.16);
                      border-radius: 6px; cursor: pointer; }
   #debug .dbg-item:hover { border-color: #ffc95a; color: #ffc95a; }
-  #debug .dbg-item small { font-size: 9px; color: #9a9db0; }
-  #debug dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+  #debug .dbg-item small { font-size: 8px; color: #9a9db0; }
+  #debug dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
   #debug dt { color: #9a9db0; }
   #debug dd { margin: 0; text-align: right; color: #F2F2F5; font-variant-numeric: tabular-nums; white-space: nowrap; }
   #debug dd.warn { color: #ffc95a; }
   #debug dd.bad { color: #ff8a6b; }
   #debug .dbg-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 10px; padding-top: 8px;
                          border-top: 1px solid rgba(255,255,255,.12); }
-  #debug .dbg-controls span { font-size: 10px; color: #9a9db0; margin-right: 2px; }
-  #debug .dbg-controls button { font: inherit; font-size: 10px; color: #F2F2F5; background: rgba(255,255,255,.06);
+  #debug .dbg-controls span { font-size: 9px; color: #9a9db0; margin-right: 2px; }
+  #debug .dbg-controls button { font: inherit; font-size: 9px; color: #F2F2F5; background: rgba(255,255,255,.06);
                                 border: 1px solid rgba(255,255,255,.2); border-radius: 5px; padding: 3px 7px; cursor: pointer; }
   #debug .dbg-controls button:hover, #debug .dbg-controls button.on { border-color: #ffc95a; color: #ffc95a; }
   @media (max-width: 820px) and (pointer: fine) {
-    #debug { right: auto; left: 28px; top: 28px; max-height: min(70vh, calc(100vh - 56px)); }
+    #debug { right: auto; left: 28px; top: 28px; max-height: calc(100vh - 56px); }
   }
   @media (pointer: coarse) {
     /* expanded or collapsed: same top-right anchor as the chip; panel grows downward */
