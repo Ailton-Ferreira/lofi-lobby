@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cabana do Lago — Prévia de Modelagem 3D</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0c1224; color: #f2f2f5; font: 13px/1.4 system-ui, -apple-system, sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #hud {
+      position: fixed; top: 14px; left: 14px; z-index: 10;
+      display: flex; flex-direction: column; gap: 10px;
+      background: rgba(10, 14, 26, 0.78); backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px;
+      padding: 12px 14px; max-width: 340px;
+    }
+    h1 { font-size: 14px; font-weight: 700; letter-spacing: .04em; color: #ffcf70; }
+    .sub { font-size: 11px; color: rgba(242, 242, 245, 0.7); }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .label { font-size: 11px; color: rgba(242, 242, 245, 0.65); min-width: 52px; }
+    button {
+      border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 7px;
+      background: rgba(255, 255, 255, 0.06); color: #f2f2f5;
+      padding: 5px 10px; font: inherit; font-size: 12px; cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+    button:hover { background: rgba(255, 255, 255, 0.14); }
+    button.on { background: rgba(255, 207, 112, 0.22); border-color: #ffcf70; color: #ffe4a8; }
+    #legend {
+      position: fixed; bottom: 14px; left: 14px; z-index: 10;
+      background: rgba(10, 14, 26, 0.72); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 9px;
+      padding: 8px 12px; font-size: 11px; color: rgba(242, 242, 245, 0.78);
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div>
+      <h1>CABANA DO LAGO — MODELAGEM 3D</h1>
+      <div class="sub">Prévia interativa antes de integrar no mapa do Lago</div>
+    </div>
+    <div class="row">
+      <span class="label">Modelo:</span>
+      <button id="btn-both" class="on" type="button">Lado a Lado</button>
+      <button id="btn-ext" type="button">Exterior</button>
+      <button id="btn-int" type="button">Interior</button>
+    </div>
+    <div class="row">
+      <span class="label">Luz:</span>
+      <button id="btn-night" class="on" type="button">Noite</button>
+      <button id="btn-day" type="button">Dia</button>
+    </div>
+    <div class="row">
+      <span class="label">Extras:</span>
+      <button id="btn-cam" type="button">Ângulo do Jogo</button>
+      <button id="btn-scale" class="on" type="button">Escala: ON</button>
+    </div>
+  </div>
+  <div id="legend">Arraste para girar 360° · Scroll para zoom · Botão direito para mover</div>
+  <script type="module" src="/src/cabin-preview.js"></script>
+</body>
+</html>
