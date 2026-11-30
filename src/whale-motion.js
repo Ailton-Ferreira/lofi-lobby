@@ -83,8 +83,8 @@ export function jumpAt(u, leap) {
   return { along: w, y: heightAt(w), tilt: Math.max(-0.95, Math.min(0.95, Math.atan2(climb, Math.max(leap, 6) * 2))) };
 }
 
-/** Which of the four poses to show, each long enough to be seen: tail down on the way out, the kick over the top, curled into the dive. */
-export const poseAt = (u) => (u < 0.27 ? 0 : u < 0.4 ? 1 : u < 0.57 ? 2 : u < 0.69 ? 1 : 3);
+/** Which of the four poses to show, each long enough to be seen: curled on the way out (two of them), opening over the top, and wide open from there until it is under the water. */
+export const poseAt = (u) => (u < 0.24 ? 0 : u < 0.38 ? 3 : u < 0.53 ? 1 : 2);
 
 /**
  * Where the event is at `now`, or null when there is nothing to draw.

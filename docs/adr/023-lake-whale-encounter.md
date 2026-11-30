@@ -48,7 +48,7 @@ There are no environment variables or settings. The 20% rate, 3-second pre-jump 
 |---|---|---|
 | 0–3 s | the shadow swims in, rings gather over it | the shadow swims in under the ice and hits it three times; each knock lifts the ice and runs the cracks further |
 | 3 s | foam bursts and it comes out, nose up | the ice breaks first, then it comes out through the plates |
-| 3–6.4 s | it jumps, hangs a moment at the top and dives, going through the four poses, tilted along its path and facing the way it goes | the same |
+| 3–6.4 s | it jumps, hangs a moment at the top and falls back in wide open, going through the four poses, tilted along its path and facing the way it goes | the same |
 | about 6 s | it falls in: a bigger burst | it breaks a second hole (the same one when the jump is short) |
 | to 10 s | rings spread and the shadow swims off | plates bob in the holes, draw together and freeze over |
 

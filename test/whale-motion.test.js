@@ -118,7 +118,7 @@ test("the plates fill the hole exactly, and every crack is inside the cracked ar
   assert.deepEqual(icePieces(), icePieces());
 });
 
-test("all four poses show over the water, in order, each long enough to be seen", () => {
+test("all four poses show over the water, each long enough to be seen, and it falls in wide open", () => {
   const seen = []; // [pose, ms]
   for (let u = 0; u <= 1; u += 0.001) {
     if (jumpAt(u, 7.5).y < -0.5) continue; // still mostly under the water
@@ -126,6 +126,7 @@ test("all four poses show over the water, in order, each long enough to be seen"
     if (seen.at(-1)?.[0] !== pose) seen.push([pose, 0]);
     seen.at(-1)[1] += AIR_MS * 0.001;
   }
-  assert.deepEqual(seen.map(([pose]) => pose), [0, 1, 2, 1, 3]);
+  assert.deepEqual(seen.map(([pose]) => pose), [0, 3, 1, 2]);
+  for (let u = SPLASH_U - 0.2; u <= 1; u += 0.01) assert.equal(poseAt(u), 2);
   for (const [pose, ms] of seen) assert.ok(ms >= 350, `pose ${pose}: ${ms} ms`);
 });
