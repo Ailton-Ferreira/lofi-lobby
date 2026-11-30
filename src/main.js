@@ -4971,7 +4971,7 @@ function updateSitPrompt(action, seat) {
   } else if (action === "exit-cabin") {
     target = { x: CABIN_INTERIOR.entry.x, y: 4.2, z: CABIN_INTERIOR.entry.z + 0.6 };
     label = "leave";
-  } else if (action === "sit" && seat >= 0 && !nearBoard() && !nearCapy() && !nearCat()) {
+  } else if (action === "sit" && seat >= 0) {
     const s = seatSpot(seat);
     if (s) {
       target = { x: s.x, y: s.y + 5.2, z: s.z };
