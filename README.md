@@ -75,6 +75,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Accounts, friends, private chat | An account is made by a GitHub login (device flow), numbered in the order they were made and named by that number everywhere; medals are rules over the account; friends need both sides, and so does a private chat with a non-friend (an invitation); private chat goes through the room's WebSocket and its storage keeps the last 50 messages per pair (`worker/social.js`, `src/social.js`) | [ADR 014](docs/adr/014-accounts-friends-and-private-chat.md) |
 | Where accounts live | **D1** (`worker/accounts.js`): accounts and sessions in one database for the whole deploy, made by Wrangler on the first deploy and its tables by the Worker; an account is GitHub's numeric user id (the login can change) and keeps the verified e-mail, which never leaves the server. Friends and private messages stay in the room's storage | [ADR 015](docs/adr/015-accounts-in-d1.md) |
 | Scenes | Every scene on **the same Durable Object**: players, chat and seats per scene; accounts, friends, private chat, bans, limits, the wall and the radio for the whole game | [ADR 016](docs/adr/016-scenes-share-one-durable-object.md) |
+| Owls | Two code-drawn owls: between visits each sits on a perch picked from the room's clock (`roomNow()`), so perching sends no messages; head visits use the cats' heartbeat lottery (`{ t: "owl" }`), one animal per head | [`src/owl.js`](src/owl.js) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per connection | [SECURITY.md](SECURITY.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
@@ -91,6 +92,7 @@ src/
   main.js           scene, lights, water, asset loading and code-generated fallbacks,
                     collision, chat bubbles, name tags, multiplayer client
   cat.js            procedural pixel-art town cats (5 coats, walk, eat, 4-dir head perch)
+  owl.js            procedural pixel-art owls (2 coats, perched and flying frames)
   debug.js          dev-only modular debug hub (stripped from production builds)
   cat-debug.js      dev-only cat & NavGrid debug module (stripped from production builds)
   cycle-debug.js    dev-only cycle debug module (stripped from production builds)
