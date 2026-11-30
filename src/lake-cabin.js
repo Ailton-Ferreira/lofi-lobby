@@ -306,8 +306,9 @@ export function createCabinExterior() {
     // Side porch railings
     group.add(makeBox(own, 0.22, 0.18, 3.2, matBark, side * 6.0, deckY + 1.45, 5.95));
     group.add(makeBox(own, 0.2, 1.5, 0.2, matBark, side * 6.0, deckY + 0.75, 5.95));
-    // Tall porch roof columns
-    group.add(makeBox(own, 0.45, wallH - 0.1, 0.45, matBark, side * 5.95, deckY + (wallH - 0.1) / 2, 7.5));
+    // Tall porch roof columns (extend cleanly into the sloped roof overhang)
+    const colH = wallH + 0.85;
+    group.add(makeBox(own, 0.45, colH, 0.45, matBark, side * 5.95, deckY + colH / 2, 7.5));
   }
 
   // ---- Main wooden cabin body ----
@@ -665,7 +666,7 @@ export function createCabinInterior() {
       [0.2, 1.72, -0.46, 0.08, 0.04, matPillowRust],
     ],
   });
-  sofaMain.position.set(2.6, 0, 2.6);
+  sofaMain.position.set(2.6, 0, 3.1);
   sofaMain.rotation.y = Math.PI; // back toward south, seat facing north (-Z) toward TV!
   group.add(sofaMain);
 
@@ -778,12 +779,12 @@ export function createCabinInterior() {
   group.add(consoleGroup);
 
   // Two plush floor cushions right behind the controllers (sit spots for gaming on the floor!)
-  group.add(makeBox(own, 1.65, 0.38, 1.55, matPillowGold, 1.5, 0.22, -1.2, 0, 0.12, 0));
-  group.add(makeBox(own, 1.65, 0.38, 1.55, matPillowTeal, 4.1, 0.22, -1.2, 0, -0.15, 0));
+  group.add(makeBox(own, 1.6, 0.36, 1.45, matPillowGold, 1.5, 0.21, -0.6, 0, 0.12, 0));
+  group.add(makeBox(own, 1.6, 0.36, 1.45, matPillowTeal, 4.1, 0.21, -0.6, 0, -0.15, 0));
 
-  // Warm ambient ceiling lamp glow so wood textures always read warmly
-  const roomLight = new THREE.PointLight("#ffd6a3", 12, 34, 1.2);
-  roomLight.position.set(1.5, 7.6, 0.5);
+  // Warm ambient ceiling lamp glow + subtle right-side fill so both sofas read warmly at night
+  const roomLight = new THREE.PointLight("#ffd6a3", 15, 36, 1.15);
+  roomLight.position.set(2.2, 7.4, 1.8);
   group.add(roomLight);
 
   let lastTvTick = -1;

@@ -29,22 +29,22 @@ export const CABIN_INTERIOR = {
     { id: "tv-stand", x: 2.8, z: -6.3, w: 5.2, d: 2.4 },
     { id: "console", x: 2.8, z: -3.5, w: 2.0, d: 1.5 },
     { id: "coffee-table", x: -2.4, z: -1.6, w: 3.2, d: 2.0 },
-    { id: "sofa-main", x: 2.6, z: 2.6, w: 6.8, d: 2.4 },
+    { id: "sofa-main", x: 2.6, z: 3.1, w: 6.8, d: 2.4 },
     { id: "sofa-side", x: 8.1, z: -1.2, w: 2.4, d: 5.2 },
     { id: "plant-corner", x: -8.5, z: -6.2, w: 1.8, d: 1.8 },
   ],
   // Sit spots inside the cabin: main sofa (3), side sofa (2), and 2 floor cushions by the console
   seats: [
     // Main wooden sofa facing the TV & console
-    { id: "sofa-main-l", x: 0.6, y: 1.0, z: 2.2, dir: "up" },
-    { id: "sofa-main-c", x: 2.6, y: 1.0, z: 2.2, dir: "up" },
-    { id: "sofa-main-r", x: 4.6, y: 1.0, z: 2.2, dir: "up" },
+    { id: "sofa-main-l", x: 0.6, y: 1.0, z: 2.7, dir: "up" },
+    { id: "sofa-main-c", x: 2.6, y: 1.0, z: 2.7, dir: "up" },
+    { id: "sofa-main-r", x: 4.6, y: 1.0, z: 2.7, dir: "up" },
     // Side loveseat facing the hearth & rug
     { id: "sofa-side-n", x: 7.5, y: 1.0, z: -2.2, dir: "left" },
     { id: "sofa-side-s", x: 7.5, y: 1.0, z: -0.2, dir: "left" },
     // Floor cushions right in front of the game console
-    { id: "cushion-p1", x: 1.5, y: 0.35, z: -1.2, dir: "up" },
-    { id: "cushion-p2", x: 4.1, y: 0.35, z: -1.2, dir: "up" },
+    { id: "cushion-p1", x: 1.5, y: 0.35, z: -0.6, dir: "up" },
+    { id: "cushion-p2", x: 4.1, y: 0.35, z: -0.6, dir: "up" },
   ],
 };
 

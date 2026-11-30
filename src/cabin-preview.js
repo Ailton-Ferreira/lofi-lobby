@@ -82,8 +82,8 @@ function makeScaleDummy(x, y, z) {
   g.add(legs, body, head, cap);
   return g;
 }
-const extDummy = makeScaleDummy(2.1, 0.5, 5.8);
-const intDummy = makeScaleDummy(-0.4, 0, 1.8);
+const extDummy = makeScaleDummy(-2.3, 0.5, 5.8);
+const intDummy = makeScaleDummy(-2.8, 0, 2.8);
 extRoot.add(extDummy);
 intRoot.add(intDummy);
 
@@ -116,10 +116,10 @@ function setMode(next, gameAngle = false) {
   extRoot.visible = mode !== "int";
   intRoot.visible = mode !== "ext";
   if (mode === "both") {
-    extRoot.position.set(-15, 0, 0);
-    intRoot.position.set(14, 0, 0);
+    extRoot.position.set(-14.5, 0, 0);
+    intRoot.position.set(14.5, 0, 0);
     controls.target.set(0, 2.5, 0);
-    camera.position.set(0, gameAngle ? 32 : 24, gameAngle ? 44 : 42);
+    camera.position.set(0, gameAngle ? 36 : 27, gameAngle ? 52 : 52);
   } else if (mode === "ext") {
     extRoot.position.set(0, 0, 0);
     controls.target.set(0, 3.2, 1.5);
