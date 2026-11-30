@@ -685,6 +685,10 @@ export function setupSocial(game) {
   addEventListener("keydown", (e) => {
     if (e.key === "Escape" && (!profile.hidden || !friendsCard.hidden)) closeAll();
   });
+  // a press anywhere outside the profile closes it (a press on another name then opens that one)
+  addEventListener("pointerdown", (e) => {
+    if (!profile.hidden && !profile.contains(e.target)) (profile.hidden = true), (shown = null);
+  }, true);
   drawAccount();
 
   return {
