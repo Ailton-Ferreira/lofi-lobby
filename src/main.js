@@ -5,6 +5,8 @@ import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
 import { createBoard, setupWall } from "./board.js";
 import { createStones } from "./stones.js";
+import { createEmotes, createEmotePicker } from "./emotes.js";
+import { EMOTE_EVERY_MS, emoteIndex } from "./emote-list.js";
 import { createJumpingFish } from "./fish.js";
 import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
@@ -4012,6 +4014,7 @@ function connect() {
     else if (m.t === "note-like") wall.onNoteLiked(m.id, m.likes);
     else if (m.t === "capy") capyWasFed(m);
     else if (m.t === "stone") stoneThrown(m);
+    else if (m.t === "emote") emoteReceived(m);
     else if (m.t === "cat") catWasFed(m);
     else if (m.t === "cat-ride") catRideUpdate(m);
     else if (m.t === "owl") owlVisitUpdate(m);
@@ -4514,6 +4517,39 @@ function updateBubbles() {
     b.el.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
   }
 }
+
+// ---- Emotes: 1..6 (or the picker in the top card) pops a little picture over your head ----
+// Where it goes: above the name tag, like a chat bubble; above the bubble when there is one.
+function emoteSpot(owner) {
+  if (!owner.parent) return null;
+  const baseY = owner === sprite ? pos.y : owner.position.y + (owner.userData.lift || 0);
+  _v.set(owner.position.x, baseY + owner.scale.y * 0.95 + headCatLift(owner), owner.position.z).project(camera);
+  if (_v.z > 1) return null; // behind the camera
+  let y = (-_v.y * 0.5 + 0.5) * innerHeight - 20;
+  const b = bubbles.get(owner);
+  if (b && b.el.isConnected && performance.now() < b.until) y -= b.el.offsetHeight + 4;
+  return { x: (_v.x * 0.5 + 0.5) * innerWidth, y };
+}
+const emotes = createEmotes({ place: emoteSpot });
+let lastEmote = -Infinity;
+function sendEmote(i) {
+  const now = performance.now();
+  if (emoteIndex(i) < 0 || gamePaused || now - lastEmote < EMOTE_EVERY_MS) return;
+  lastEmote = now;
+  emotes.pop(sprite, i);
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "emote", e: i }));
+}
+// someone else's: like a stone, one sent while this tab was hidden is skipped, not shown late
+function emoteReceived(m) {
+  const o = others.get(m.id);
+  const i = emoteIndex(m.e);
+  if (!document.hidden && o && i >= 0) emotes.pop(o.mesh, i);
+}
+createEmotePicker(document.querySelector("#emote-btn"), sendEmote);
+addEventListener("keydown", (e) => {
+  if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (/^[1-9]$/.test(e.key)) sendEmote(Number(e.key) - 1); // sendEmote ignores a number with no emote
+});
 
 function receiveChat(id, name, text, admin, color, prs, n, where) {
   addToHistory(name, text, id, admin, color, prs, n, where);
@@ -5638,6 +5674,7 @@ function loop() {
   renderer.render(scene, camera);
   updateNameTags();
   updateBubbles();
+  emotes.update();
   updateSitPrompt(eNow === "sit" ? freeSeat : -1);
   updateCoasterSign();
   updateWallPrompt();
