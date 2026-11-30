@@ -7,8 +7,9 @@ import { createBoard, setupWall } from "./board.js";
 import { createStones } from "./stones.js";
 import { addSitFrames, sitFramePos } from "./ground-sit.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES } from "./capybara.js";
-import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
+import { SCENES, HOME, isScene, portalAt, doorAt } from "./scenes.js";
 import { createLake } from "./lake.js";
+import { createCafe, dressCafeFront } from "./cafe.js";
 import { cellAt as lakeCellAt } from "./lake-layout.js";
 import "./scenes.css";
 import { createOwl } from "./owl.js";
@@ -360,6 +361,7 @@ function prepareTown(fbx) {
     candles.updateMatrixWorld(true);
     solidBoxes.push(new THREE.Box3().setFromObject(candles).expandByScalar(0.15)); // nobody steps on them: a very small gap around
     placeBenches();
+    dressCafe();
     placeFireflies();
     board.position.y = groundHeight(board.position.x, board.position.z);
     placeCapybara();
@@ -1459,7 +1461,7 @@ function updateRain(dt) {
     applyWet();
   }
   if (isRaining) prepareWet();
-  rainMesh.visible = splashMesh.visible = rainAmount > 0;
+  rainMesh.visible = splashMesh.visible = rainAmount > 0 && !indoors(); // no rain under the café's roof
   if (!rainMesh.visible) return;
   rainUniforms.uOpacity.value = 0.45 * rainAmount;
   rainUniforms.uColor.value.copy(RAIN_NIGHT).lerp(RAIN_DAY, dayAmount);
@@ -1572,7 +1574,7 @@ let firefliesPlaced = false;
 // In a ring around the pond, on land, at about knee to head height.
 function placeFireflies() {
   // the town's are around the pond; the lake's over its shore
-  const area = sceneId === HOME ? pondBox : lake?.fireflies;
+  const area = sceneId === HOME ? pondBox : sceneId === "lago" ? lake?.fireflies : null; // none indoors
   if (!area) return;
   const { min, max } = area;
   const m = FIREFLIES.margin;
@@ -2369,7 +2371,10 @@ const MAX_STEP = 1.2; // height difference it can climb
 const POST_RADIUS = 1.1;
 function isFree(x, z, currentY) {
   // other scenes are flat, with their own obstacles (no raycasts)
-  if (sceneId !== HOME) return !!lake && !lake.blocked(x, z, BODY_RADIUS * 0.8);
+  if (sceneId !== HOME) {
+    const w = worldHere();
+    return !!w && !w.blocked(x, z, BODY_RADIUS * 0.8);
+  }
   if (
     x < townBox.min.x ||
     x > townBox.max.x ||
@@ -2735,7 +2740,7 @@ function setFeet(feet, x, y, z) {
     if (occlusionRay.intersectBox(box, _hit)) margin = Math.min(margin, Math.max(0, feet.distanceTo(_hit) - 0.1));
   }
   // (the same for the candles on the grass, which are small and low)
-  for (const [thing, halfWidth] of sceneId === HOME ? [[board, 5], [candles, 1.6]] : lake ? [[lake.board, 5]] : []) {
+  for (const [thing, halfWidth] of sceneId === HOME ? [[board, 5], [candles, 1.6]] : sceneId === "lago" && lake ? [[lake.board, 5]] : []) {
     const behind = thing.position.z - z;
     if (behind > 0 && Math.abs(x - thing.position.x) < halfWidth)
       margin = Math.max(0, Math.min(margin, behind * _toCam.z - 0.3));
@@ -4232,7 +4237,7 @@ wallPrompt.innerHTML = MOBILE ? "tap to read the wall" : "<kbd>E</kbd> read the 
 wallPrompt.addEventListener("click", () => wall.show());
 document.body.append(wallPrompt);
 // the town's board, or the lake's (the same wall: notes are the town's, read from anywhere)
-const boardHere = () => (sceneId === HOME ? board : lake?.board);
+const boardHere = () => (sceneId === HOME ? board : sceneId === "lago" ? lake?.board : null);
 const nearBoard = () => {
   const b = boardHere();
   return !!b && Math.hypot(pos.x - b.position.x, pos.z - b.position.z - 1) < wall.NEAR;
@@ -4327,7 +4332,7 @@ function pondDistance(x, z) {
   return Math.hypot(dx, dz);
 }
 // Water at (x, z)? The town asks its meshes; the lake reads its map (no raycast), and its pier is floor.
-const wetAt = (x, z) => (sceneId === HOME ? isWater(x, z) : !!lake && lakeCellAt(x, z) === "~");
+const wetAt = (x, z) => (sceneId === HOME ? isWater(x, z) : sceneId === "lago" && !!lake && lakeCellAt(x, z) === "~");
 // The lake's shore is no box: how far the water is from (x, z) going that way, Infinity past `max`.
 function lakeWaterAhead(x, z, fx, fz, max) {
   for (let d = 0.2; d <= max; d += 0.2) if (wetAt(x + fx * d, z + fz * d)) return d;
@@ -4348,7 +4353,7 @@ function lakeWaterWay(x, z, max, face) {
   return best;
 }
 const nearPond = () =>
-  !gamePaused && (sceneId === HOME ? pondDistance(pos.x, pos.z) < STONE_NEAR : !!lake && !!lakeWaterWay(pos.x, pos.z, STONE_NEAR, dir));
+  !gamePaused && (sceneId === HOME ? pondDistance(pos.x, pos.z) < STONE_NEAR : sceneId === "lago" && !!lake && !!lakeWaterWay(pos.x, pos.z, STONE_NEAR, dir));
 // Toward the middle of the pond: the first touch a little past the water's edge, then up to four
 // skips, each shorter, bending a little, while they stay on the water. The last touch is where it sinks.
 function planThrow(x, z) {
@@ -4440,6 +4445,8 @@ function updateWallPrompt() {
 // again). The lake is built the first time you go there, and kept the same way. Each scene is
 // its own room on the server, so its chat and its players are its own.
 let lake = null;
+let cafe = null; // the café's inside (src/cafe.js), built the first time you go in
+let cafeFront = null; // its front on the town's small house on the left
 let townKit = null; // pieces of the town the lake reuses (its pine, its flower)
 let lobbyWorld = null; // the town's collision data, kept while you're elsewhere
 // the town finished loading (prepareTown): keep its collision data; if you're not there, step back out
@@ -4490,6 +4497,24 @@ function lakeKit() {
     },
   };
 }
+// the scene object of a scene other than the town (null for the town, or one not built yet)
+function worldOf(id) {
+  return id === "lago" ? lake : id === "cafe" ? cafe : null;
+}
+function worldHere() {
+  return worldOf(sceneId);
+}
+// under a roof: no rain falls there
+function indoors() {
+  return sceneId === "cafe";
+}
+// The small house on the left of the town becomes the café: its front, once the town is loaded
+// (prepareTown). Its menu board and plants are solid like the town's mailboxes.
+function dressCafe() {
+  const door = SCENES[HOME].portals.find((p) => p.to === "cafe").door;
+  cafeFront = dressCafeFront(lobbyRoot, groundHeight(door.x, door.z + 1.5));
+  cafeFront.solids.forEach((b) => solidBoxes.push(b));
+}
 // draw and collide with that scene only
 function useWorld(id) {
   waterMeshes.clear();
@@ -4500,6 +4525,7 @@ function useWorld(id) {
   benchBoxes.length = 0;
   if (id === HOME) {
     lake?.group.removeFromParent();
+    cafe?.group.removeFromParent();
     scene.add(lobbyRoot);
     const w = lobbyWorld;
     townMeshes = w ? w.meshes : [];
@@ -4511,20 +4537,23 @@ function useWorld(id) {
     w?.benches.forEach((b) => benches.push(b));
     w?.benchBoxes.forEach((b) => benchBoxes.push(b));
   } else {
-    // built once the town is loaded: it borrows the town's pieces
-    if (!lake && lobbyWorld) {
+    lobbyRoot.removeFromParent();
+    pondBox = null;
+    // built the first time you go there, once the town is loaded (the lake borrows the town's pieces)
+    if (id === "lago" && !lake && lobbyWorld) {
       lake = createLake(lakeKit());
       applyLook(currentLook);
     }
-    lobbyRoot.removeFromParent();
-    pondBox = null;
-    if (lake) {
-      scene.add(lake.group);
-      townMeshes = [...lake.walk];
-      townBox = lake.box;
-      waterMeshes.add(lake.water); // the rain splashes on it
-      lake.seats.forEach((b) => benches.push(b));
-      lake.seatBoxes.forEach((b) => benchBoxes.push(b));
+    if (id === "cafe" && !cafe) cafe = createCafe();
+    for (const w of [lake, cafe]) if (w && w !== worldOf(id)) w.group.removeFromParent();
+    const w = worldOf(id);
+    if (w) {
+      scene.add(w.group);
+      townMeshes = [...w.walk];
+      townBox = w.box;
+      if (w.water) waterMeshes.add(w.water); // the rain splashes on it
+      w.seats.forEach((b) => benches.push(b));
+      w.seatBoxes.forEach((b) => benchBoxes.push(b));
     } else townMeshes = [];
   }
   markLampShadowsStale(); // what the lamps light is another scene's now
@@ -4572,11 +4601,52 @@ async function travel(portal) {
   travelFade.classList.remove("on");
   travelling = false;
 }
+// ---- Doors ----
+// A door (a portal with `door`, src/scenes.js) opens only when asked: E, or a tap on its prompt,
+// from in front of it. It swings open, you go through, and the one on the other side swings shut
+// behind you. Only you see it move: going through is yours, like walking into a portal.
+const doorPrompt = Object.assign(document.createElement("button"), { id: "door-prompt", type: "button" });
+doorPrompt.addEventListener("click", (e) => {
+  doE("door");
+  e.currentTarget.blur(); // give the keyboard back to the game
+});
+document.body.append(doorPrompt);
+const doorHere = () => (travelling || gamePaused || mySeat >= 0 || onGround ? null : doorAt(sceneId, pos.x, pos.z));
+// the door that moves for this scene's door portal
+const doorMesh = () => (sceneId === HOME ? cafeFront?.door : worldHere()?.door);
+let opening = null; // the door swinging open as you go through
+async function goThroughDoor(portal) {
+  if (!portal || travelling) return;
+  opening = doorMesh() || null;
+  await new Promise((r) => setTimeout(r, 320));
+  opening = null;
+  await travel(portal);
+  const behind = doorMesh(); // the same door from the other side: open, then it shuts after you
+  if (behind) behind.amount = 1;
+}
+function updateDoors() {
+  for (const d of [cafeFront?.door, cafe?.door]) {
+    if (!d) continue;
+    const want = d === opening ? 1 : 0;
+    d.amount = (d.amount || 0) + (want - (d.amount || 0)) * (want ? 0.25 : 0.08);
+    d.open(d.amount);
+  }
+  const p = eNow === "door" ? doorAt(sceneId, pos.x, pos.z) : null;
+  doorPrompt.classList.toggle("on", !!p);
+  if (!p) return;
+  const going = p.to === HOME ? "go out to the town" : `go into the ${SCENES[p.to].name}`;
+  doorPrompt.innerHTML = MOBILE ? `tap to ${going}` : `<kbd>E</kbd> ${going}`;
+  _v.set(p.door.x, (sceneId === HOME ? groundHeight(p.door.x, p.door.z + 1.5) : 0) + 6.2, p.door.z).project(camera);
+  doorPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  doorPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
+
 // near a portal, a hint over it says where it goes
 function updatePortalHint() {
   let near = null;
   if (!travelling && !gamePaused)
     for (const p of SCENES[sceneId].portals) {
+      if (p.door) continue; // a door has its own prompt
       const b = p.box;
       const cx = (b.minX + b.maxX) / 2,
         cz = Math.max(b.minZ, Math.min(b.maxZ, pos.z));
@@ -4641,7 +4711,7 @@ function waterY(x, z) {
  * @returns {{x: number, z: number, d: number, face: string, seat: number} | null} d: distance to the pond's box
  */
 function fishSpot() {
-  if (sceneId === HOME ? !pondBox : !lake) return null;
+  if (sceneId === HOME ? !pondBox : sceneId !== "lago" || !lake) return null; // no water in the café
   const s = mySeat >= 0 ? seatSpot(mySeat) : null;
   const x = s ? s.x : pos.x,
     z = s ? s.z : pos.z,
@@ -4691,13 +4761,14 @@ let eNow = null;
  * animal (capybara or cat), and last the pond's edge or the free seat, whichever is closer.
  * Only that action's prompt shows.
  * @param {number} [seat] nearest free seat, if already known this frame
- * @returns {"fish" | "stand" | "wall" | "capy" | "cat" | "cast" | "sit" | null}
+ * @returns {"fish" | "stand" | "door" | "wall" | "capy" | "cat" | "cast" | "sit" | null}
  */
 function eAction(seat = nearestFreeSeat()) {
   if (gamePaused || wall.isOpen()) return null;
   const p = fishing.phase();
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
+  if (doorHere()) return "door";
   if (nearBoard()) return "wall";
   const animal = closestAnimal();
   if (animal) return animal.kind;
@@ -4709,6 +4780,7 @@ function eAction(seat = nearestFreeSeat()) {
 function doE(action = eAction()) {
   if (action === "fish") fishing.press();
   else if (action === "cast") fishSpot() && fishing.choose(castHere);
+  else if (action === "door") goThroughDoor(doorHere());
   else if (action === "wall") wall.show();
   else if (action === "capy") feedCapy();
   else if (action === "cat") feedCat(nearCat());
@@ -4737,7 +4809,7 @@ let fishRestored = false;
 function updateFishing() {
   const now = Date.now();
   let s = fishing.spot();
-  if (!fishRestored && savedPosChecked && (sceneId === HOME ? pondBox : lake)) {
+  if (!fishRestored && savedPosChecked && (sceneId === HOME ? pondBox : sceneId === "lago" ? lake : cafe)) {
     fishRestored = true;
     if (s && s.seat >= 0 && seatSpot(s.seat)) sit(s.seat);
     else if (s && isFree(s.x, s.z, topHeight(s.x, s.z))) pos.set(s.x, topHeight(s.x, s.z), s.z), (dir = s.face);
@@ -4896,7 +4968,10 @@ function loop() {
   updateCapy();
   owl.update(performance.now(), pos);
   owl.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
-  if (sceneId !== HOME) lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1));
+  if (sceneId === "lago") lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1));
+  if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);
+  else if (sceneId === HOME) cafeFront?.update(waterUniforms.uTime.value, 1 - dayAmount);
+  updateDoors();
   updatePortalHint();
   updateFishing();
   updateCats();
