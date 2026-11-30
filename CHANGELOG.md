@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Christmas at the Lago**: when Christmas is on (the season, or the switch in the gear menu), a string of twinkling coloured lights runs down both sides of the pier, post to post, and the lamp post by the landing gets the town's red ribbon. Brighter at night, made in code, nothing sent to the room.
 - **A writer's profile from the wall**: click the name on a note or a reply to open that player's profile. Notes written while logged in open their account's profile (number, medals, links); notes from guests, and older notes, show their name and trainer.
 - **Seven catches for the fishing pomodoro**: depending on focus length, day or night, rain and whether you are in town or at the Lago, you can reel in a pond perch, golden koi, moonfish, sunfish, rain catfish, lake trout or an old boot, with a local catch log in the minutes box.
 - **Global and local chat**: the chat panel has two tabs. **global**, open when you arrive, reaches everyone in every scene, so people at the Lago and in the town talk to each other; **local** is only for who is in your scene. A tab counts what you missed while it was closed, and bubbles over the head are still only for the people around you ([ADR 017](docs/adr/017-global-and-local-chat.md)).
@@ -95,6 +96,7 @@
 - A single room, `lobby`: `?room=` is gone and the server refuses other room names, so nobody can open extra rooms to run up the bill.
 
 ### Fixed
+- **The town's Christmas lights no longer show at the Lago**: the bulbs on the houses and the Christmas tree's baubles and star were drawn in every scene, at the town's spots, so a row of them floated over the Lago's notice board. They are the town's now and leave with it.
 - The coffee and the cigarette now stay in your hand while you sit on the ground (C), for you and for everyone who sees you.
 - **One character per browser**: opening the game in a second tab used to put a second copy of you in the room (and play the radio twice). Now the newest tab takes the character over; the older one pauses and offers **play here** to take it back.
 - **Wall notes follow your name**: changing your name in the game left your notes on the wall signed with the old one. They are signed again with the new name.
