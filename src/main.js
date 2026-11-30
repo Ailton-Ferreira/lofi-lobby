@@ -4095,6 +4095,7 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = elInput.value.trim().slice(0, 140);
   elInput.value = "";
+  stopRoomTyping();
   if (/^\/admin$/i.test(text)) return openAdminLogin();
   // contributors: /github proves your GitHub login, and the room shows your merged pull requests
   if (/^\/github$/i.test(text)) return startGithubLogin();
@@ -4117,7 +4118,6 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
     return;
   }
   if (social.sendChat(text)) return; // a private chat's tab is open: it goes to that friend only
-  stopRoomTyping();
   if (MULTIPLAYER && ws?.readyState === 1)
     ws.send(JSON.stringify({ t: "chat", text }));
   else receiveChat("me", NAME, text, false, COLOR); // offline: show only to me
