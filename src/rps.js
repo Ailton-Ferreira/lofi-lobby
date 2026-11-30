@@ -41,7 +41,13 @@ export function createRps(game) {
   // or a challenge waiting for an answer: { vs, waiting: true, until }
   let match = null;
   let lastTick = 0; // when the room was last asked to check the time or the distance
-  const nameOf = (id) => game.player(id)?.name || "they";
+  // the other player's name, remembered: once they leave the room the game still knows who it was
+  const known = new Map();
+  const nameOf = (id) => {
+    const n = game.player(id)?.name;
+    if (n) known.set(id, n);
+    return n || known.get(id) || "the other player";
+  };
   const colorOf = (id) => game.player(id)?.color || "";
   const named = (id, name = nameOf(id), color = colorOf(id)) => {
     const b = $("b", { textContent: name }); // textContent: a name is a player's text
@@ -215,6 +221,7 @@ export function createRps(game) {
         cardOf(m.from)?.remove();
         break;
       case "sent":
+        nameOf(m.to);
         match = { vs: m.to, waiting: true, until: m.until };
         game.say(`you challenged ${nameOf(m.to)} to rock, paper, scissors`);
         draw();
@@ -222,6 +229,7 @@ export function createRps(game) {
       case "start": {
         for (const el of invites.querySelectorAll(".rps-invite")) el.remove(); // playing now: no other challenges
         const again = match && match.vs === m.vs && !match.waiting;
+        nameOf(m.vs);
         match = { vs: m.vs, best: m.best, round: m.round, wins: m.wins, until: m.until, mine: null, theyPicked: false, over: false };
         game.say(again ? `best of 3 with ${nameOf(m.vs)}: first to 2` : `rock, paper, scissors with ${nameOf(m.vs)}: pick one (${game.touch ? "tap a hand" : "1, 2 or 3"})`);
         draw();
