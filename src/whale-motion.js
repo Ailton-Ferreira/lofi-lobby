@@ -3,13 +3,13 @@
 
 export const SIZE = { w: 7.5, h: 6 }; // the sprite, in world units
 export const HOLE_R = 3; // the hole it breaks in the ice
-export const AIR_MS = 2600; // from under the water, over the top, and back under
+export const AIR_MS = 3400; // from under the water, over the top, and back under
 export const APEX = 4.6; // how high its middle goes over the water
 export const DEPTH = 3.2; // how deep its middle starts and ends
 export const KNOCKS = [0.3, 0.57, 0.8]; // when it hits the ice from below, as shares of the wait
 const REACH = [0.45, 0.75, 1.15]; // how far the cracks get with each knock, in hole radii
 const REFREEZE_MS = 2200;
-const HANG = 0.45; // how much time slows down at the top of the jump
+const HANG = 0.55; // how much time slows down at the top of the jump
 const LEAPS = [7.5, 6.5, 5.5, 4.5, 3.5, 2.5]; // how far it tries to jump, best first
 const CLEARANCES = [3, 2.2, 1.4, 0.7]; // open water wanted around it, best first
 
@@ -83,8 +83,8 @@ export function jumpAt(u, leap) {
   return { along: w, y: heightAt(w), tilt: Math.max(-0.95, Math.min(0.95, Math.atan2(climb, Math.max(leap, 6) * 2))) };
 }
 
-/** Which of the poses to show: tail down on the way out, a kick at the top, tail up into the dive. */
-export const poseAt = (u) => (u < 0.2 ? 0 : u < 0.36 ? 1 : u < 0.5 ? 2 : u < 0.62 ? 1 : 2);
+/** Which of the four poses to show, each long enough to be seen: tail down on the way out, the kick over the top, curled into the dive. */
+export const poseAt = (u) => (u < 0.27 ? 0 : u < 0.4 ? 1 : u < 0.57 ? 2 : u < 0.69 ? 1 : 3);
 
 /**
  * Where the event is at `now`, or null when there is nothing to draw.

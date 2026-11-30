@@ -59,7 +59,7 @@ test("the jump starts and ends under the water, moves without gaps, and tilts wi
   for (let u = 0.01; u <= 1.0001; u += 0.01) {
     const j = jumpAt(u, 7);
     assert.ok(j.along > last.along && Math.abs(j.y - last.y) < 0.6 && j.tilt <= last.tilt + 1e-9);
-    assert.ok([0, 1, 2].includes(poseAt(u)));
+    assert.ok([0, 1, 2, 3].includes(poseAt(u)));
     last = j;
   }
   // slower at the top than on the way out: it hangs there
@@ -116,4 +116,16 @@ test("the plates fill the hole exactly, and every crack is inside the cracked ar
   assert.ok(Math.abs(plates.reduce((s, p) => s + area(p), 0) - area(rim)) < 1e-6);
   for (const [a, b] of [...edges, ...rays]) for (const p of [a, b]) assert.ok(p.every(Number.isFinite) && Math.hypot(...p) < 1.8);
   assert.deepEqual(icePieces(), icePieces());
+});
+
+test("all four poses show over the water, in order, each long enough to be seen", () => {
+  const seen = []; // [pose, ms]
+  for (let u = 0; u <= 1; u += 0.001) {
+    if (jumpAt(u, 7.5).y < -0.5) continue; // still mostly under the water
+    const pose = poseAt(u);
+    if (seen.at(-1)?.[0] !== pose) seen.push([pose, 0]);
+    seen.at(-1)[1] += AIR_MS * 0.001;
+  }
+  assert.deepEqual(seen.map(([pose]) => pose), [0, 1, 2, 1, 3]);
+  for (const [pose, ms] of seen) assert.ok(ms >= 350, `pose ${pose}: ${ms} ms`);
 });
