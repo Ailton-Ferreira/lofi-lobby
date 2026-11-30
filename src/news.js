@@ -127,6 +127,8 @@ const $ = (tag, cls, text) => {
 };
 const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 const REPO = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+let resized = true; // the site's image transformations answered so far (asked again in the next visit)
+try { resized = sessionStorage.getItem("news-resize") !== "0"; } catch {}
 const BANNER = /^https:\/\/(github\.com|user-images\.githubusercontent\.com)\/[\w./-]{1,300}$/; // the room already checked it (worker/news.js)
 
 // "3 hours ago", "2 days ago", or the date once it is old
@@ -275,11 +277,24 @@ export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
       pic.target = "_blank";
       pic.rel = "noopener noreferrer";
       const shot = $("img");
-      shot.src = pr.banner;
       shot.alt = "";
       shot.loading = "lazy";
+      shot.decoding = "async";
       shot.referrerPolicy = "no-referrer";
-      shot.addEventListener("error", () => pic.remove());
+      // A pull request's screenshot is often a PNG of a megabyte or more. Cloudflare's image
+      // transformations (when the site has them on) hand it out at the size shown, as WebP or AVIF;
+      // where they are off that address fails, and the picture is asked from GitHub as it is.
+      const small = () => `/cdn-cgi/image/width=${lead ? 1600 : 800},quality=75,format=auto,fit=scale-down/${pr.banner}`;
+      const direct = () => {
+        resized = false;
+        try { sessionStorage.setItem("news-resize", "0"); } catch {}
+        shot.addEventListener("error", () => pic.remove(), { once: true });
+        shot.src = pr.banner;
+      };
+      if (resized) {
+        shot.addEventListener("error", direct, { once: true });
+        shot.src = small();
+      } else direct();
       pic.append(shot);
       item.classList.add("pictured");
       item.prepend(pic);
