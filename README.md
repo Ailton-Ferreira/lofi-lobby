@@ -45,7 +45,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | F or the full screen button | enter or leave full screen (hidden where the browser can't, e.g. iPhone) |
 | L or the gauge button | **L** toggles low graphics; the gauge button opens graphics settings (shadows, lighting fx, rain detail, ambient animations, 75% resolution, 30 fps cap on phones or always; only for you, remembered) |
 | B, or E (or a tap on the note) by the board | open the message wall: read the notes, like them and pin your own (most liked first, or newest) |
-| E (or a tap on the note) at the pond's edge, facing the water | fish: choose how many minutes to focus; when the time is up a fish bites and you have a minute to press E again and pull it in (everyone sees your line out; the timer is yours) |
+| E (or a tap on the note) at the pond's edge, facing the water | fish: choose how many minutes to focus; when the time is up a fish bites and you have a minute to press E again and pull it in (everyone sees your line out; the timer is yours). In either scene, each catch has a 20% chance to trigger one shared whale shadow and jump |
 | Mouse wheel, + / -, or a pinch on phones | zoom the camera in or out (remembered); the view also fits the window, so a phone held upright or a tall window shows more town |
 | Space | pause the music for you only |
 | Click a name (over a trainer or in the chat) | open that player's profile: their trainer, account number, medals, likes and links; like it (♥), add them as a friend or invite them to a private chat |
@@ -57,6 +57,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 - Contributors: type `/github` in the chat and type the code it shows at github.com/login/device. The game learns your GitHub login and shows a badge with your merged pull requests (`/github out` forgets it). For a deploy of your own, create a GitHub OAuth App with "Enable Device Flow" on and put its Client ID in `GITHUB_CLIENT_ID` and your repository in `GITHUB_REPO` (`wrangler.toml`); no secret is needed.
 - Admin: type `/admin` in the chat and enter the password in the login box (`ADMIN_PASSWORD`); `/logout` leaves. Then you can restart or skip the song for everyone, and click a player's name (above them or in the chat) to kick or ban them, and delete notes on the message wall (the ✕ on a note); `/unban` in the chat lifts every ban.
 - Change the song list in [`src/radio.js`](src/radio.js) (`LISTA`, YouTube video ids).
+- See the [lake fishing and whale user manual](docs/manual/lake-fishing.md) for the catch flow and encounter details.
 
 ## Architecture
 
@@ -85,6 +86,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Rock, paper, scissors | Two players close by, in the same scene; the room keeps the secret picks and every invite and match in its storage, and tells only the two players (`worker/rps.js`, `src/rps.js`); the rules are a pure, tested module (`src/rps-rules.js`) | [ADR 018](docs/adr/018-private-rock-paper-scissors.md) |
 | Links and likes on a profile | GitHub (the proven login, only when its owner ticks it), a LinkedIn handle and one `https` site, checked by the same rules on both sides (`worker/links.js`); a like is a row of `profile_likes` in D1 whose primary key is the pair of accounts, so one per account | [ADR 019](docs/adr/019-profile-links-and-likes.md) |
 | Graphics quality | Client-side **settings panel** (`#quality`) and **L** preset toggle (`full` / `low` / `custom`), persisted in `localStorage`: dynamic shadows, lighting effects, rain particles, ambient animations, 75% resolution, and 30 fps cap | [ADR 020](docs/adr/020-client-side-graphics-quality.md) |
+| Lake whale | Each catch has a server-rolled 20% chance to start a shared whale jump, breaking the ice when the water is frozen (`src/whale-motion.js` plans it, `src/whale.js` draws it); the Room grants one encounter per scene at a time | [ADR 023](docs/adr/023-lake-whale-encounter.md) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per connection | [SECURITY.md](SECURITY.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
@@ -102,6 +104,8 @@ src/
                     collision, chat bubbles, name tags, multiplayer client
   cat.js            procedural pixel-art town cats (5 coats, walk, eat, 4-dir head perch)
   owl.js            procedural pixel-art owls (2 coats, perched and flying frames)
+  whale.js          the lake whale: jump, shadow, spray and the ice it breaks
+  whale-motion.js   the whale's path, timeline and ice pieces (pure, tested)
   debug.js          dev-only modular debug hub (stripped from production builds)
   cat-debug.js      dev-only cat & NavGrid debug module (stripped from production builds)
   cycle-debug.js    dev-only cycle debug module (stripped from production builds)
@@ -113,15 +117,16 @@ src/
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
   columns.js        which meshes stand over a point, for the height and water rays (tested)
 test/               unit tests (npm test)
-public/assets/      Twinleaf FBX model, textures and male/female trainer sheets
+public/assets/      Twinleaf FBX model, textures, trainer sheets and whale artwork
 worker/index.js     Worker (static assets + /ws routing) and the Room Durable Object
 worker/rooms.js     which room a request is for
 worker/social.js    medals, friends and private chat (methods of the Room)
 worker/rps.js       rock, paper, scissors between two players (methods of the Room)
+worker/lake-whale.js whale chance, single-owner lease and shared event timing (pure, tested)
 worker/links.js     what a profile's links may be (pure, tested; the profile screen uses it too)
 worker/accounts.js  accounts and sessions, in D1
 scripts/            deploy-your-own, README image rendering
-docs/               PRD, spec, ADRs, README images and real gameplay screenshot
+docs/               PRD, spec, ADRs, user manual, README images and gameplay screenshot
 ```
 
 The map is generated by [`docs/architecture/draw.py`](docs/architecture/draw.py); the README images come from [`docs/assets/banner.html`](docs/assets/banner.html) and [`docs/assets/hld.html`](docs/assets/hld.html), rendered by [`scripts/render-docs.sh`](scripts/render-docs.sh).
