@@ -1,4 +1,4 @@
-# ADR 021: Python dojo on the cabin PCs
+# ADR 024: Python dojo on the cabin PCs
 
 | | |
 |---|---|
