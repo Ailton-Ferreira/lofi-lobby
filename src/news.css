@@ -1,11 +1,11 @@
-/* The Lobby Gazette: a sheet of newsprint on a stack of papers. Ink on cream, one red for the notices;
+/* The Lobby Gazette: a sheet of newsprint on a stack of papers. Ink on cream, one red accent;
    the paper's name and the small print in the game's pixel fonts, the stories set in two columns. */
 #news-prompt { position: fixed; z-index: 2; transform: translate(-50%, -100%); font: inherit; font-size: 11px; color: #F2F2F5;
   background: rgba(10,11,16,.84); border: 1px solid rgba(255,201,90,.6); border-radius: 6px; padding: 6px 10px; cursor: pointer;
   opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; animation: wall-bob 1.6s ease-in-out infinite paused; }
 #news-prompt.on { opacity: 1; pointer-events: auto; animation-play-state: running; }
 #news-prompt kbd { font: inherit; color: #1b1406; background: #ffc95a; border-radius: 3px; padding: 0 5px; margin-right: 4px; }
-body.ui-hidden #news-prompt, body.ui-hidden #news-toast { display: none; }
+body.ui-hidden #news-prompt { display: none; }
 
 #news { --paper: #ece3cd; --ink: #1f1b17; --soft: rgba(31,27,23,.62); --rule: rgba(31,27,23,.28); --red: #a8322d;
         position: fixed; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center; padding: 24px 28px 30px 24px;
@@ -39,21 +39,38 @@ body:has(#news:not([hidden])) #invites .founder { display: none; }
            display: flex; align-items: center; gap: 10px; }
 #news h3::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
 
-/* notices: boxed, with a red stamp */
-#news .notices h3 span { font-size: 11px; color: var(--red); border: 2px solid var(--red); border-radius: 2px; padding: 3px 8px 2px; transform: rotate(-2deg); }
-#news .notice { position: relative; margin-bottom: 10px; padding: 12px 40px 10px 14px; border: 3px double var(--ink); }
-#news .notice p { margin: 0 0 6px; font-family: "Pixelify Sans", Silkscreen, monospace; font-weight: 500; font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
-#news .notice small, #news .byline { font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); }
-#news .notice .del { position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; font: inherit; color: var(--soft); background: none;
-                     border: 1px solid transparent; border-radius: 2px; cursor: pointer; }
-#news .notice .del:hover { color: var(--red); border-color: var(--red); }
-#news .compose { display: flex; gap: 8px; margin-bottom: 12px; }
-#news .compose textarea { flex: 1; resize: vertical; min-height: 44px; font-family: "Pixelify Sans", Silkscreen, monospace; font-size: 16px; line-height: 1.3;
-                          color: var(--ink); background: rgba(255,255,255,.35); border: 1px dashed var(--ink); border-radius: 0; padding: 8px 10px; }
-#news .compose textarea::placeholder { color: var(--soft); }
-#news .compose textarea:focus { outline: none; border-style: solid; background: rgba(255,255,255,.6); }
-#news .compose button { font: inherit; font-size: 11px; padding: 0 14px; color: var(--paper); background: var(--ink); border: 0; border-radius: 0; cursor: pointer; }
-#news .compose button:hover { background: var(--red); }
+/* the paper's pages, under the masthead */
+#news header nav { display: flex; justify-content: center; gap: 4px; padding: 8px 0 2px; }
+#news header nav button { font: inherit; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--soft); background: none;
+                          border: 1px solid transparent; border-radius: 0; padding: 5px 12px 4px; cursor: pointer; }
+#news header nav button:hover { color: var(--ink); border-color: var(--rule); }
+#news header nav button.on { color: var(--paper); background: var(--ink); }
+
+/* the ranking: place, picture, name and badge; under them the pull requests they had merged */
+#news .rank { padding: 12px 0; border-bottom: 1px solid var(--rule); }
+#news .rank .who { display: flex; align-items: center; gap: 12px; }
+#news .rank .place { flex: none; width: 34px; font-weight: 400; font-size: 20px; text-align: center; color: var(--soft); }
+#news .rank.podium .place { font-size: 30px; color: var(--red); }
+#news .rank .face { flex: none; width: 40px; height: 40px; padding: 0; border: 1px solid var(--ink); background: #d6ccb4; cursor: pointer; overflow: hidden; }
+#news .rank.podium .face { width: 56px; height: 56px; }
+#news .rank .face img { width: 100%; height: 100%; display: block; filter: grayscale(1) contrast(1.15) sepia(.25); mix-blend-mode: multiply; transition: filter .15s; }
+#news .rank .face:hover img { filter: none; mix-blend-mode: normal; }
+#news .rank .by { font-family: "Pixelify Sans", Silkscreen, monospace; font-weight: 500; font-size: 18px; color: var(--ink); background: none; border: 0; padding: 0;
+                  cursor: pointer; text-decoration: none; overflow-wrap: anywhere; }
+#news .rank.podium .by { font-size: 24px; }
+#news .rank .by:hover { color: var(--red); text-decoration: underline; }
+#news .rank .prs { margin-left: auto; flex: none; display: inline-flex; align-items: center; font-size: 11px; white-space: nowrap; color: var(--ink);
+                   border: 1px solid var(--ink); padding: 5px 9px 4px; background: rgba(255,255,255,.4); }
+#news .prs i { width: 16px; height: 16px; margin-right: 6px; vertical-align: 0; }
+#news .rank details { margin: 8px 0 0 46px; }
+#news .rank summary { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); cursor: pointer; }
+#news .rank summary:hover { color: var(--ink); }
+#news .rank ul { list-style: none; margin: 8px 0 0; padding: 0; columns: 2; column-gap: 24px; }
+#news .rank li { break-inside: avoid; display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
+#news .rank li small { flex: none; width: 34px; font-size: 9px; color: var(--soft); }
+#news .rank li a { color: var(--ink); text-decoration: none; font-family: "Pixelify Sans", Silkscreen, monospace; font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; }
+#news .rank li a:hover { text-decoration: underline; }
+@media (max-width: 640px) { #news .rank ul { columns: 1; } #news .rank details { margin-left: 0; } }
 
 /* stories: the headline in the wall's handwriting-size pixel font, the photo printed in one ink */
 #news .story { display: flex; gap: 12px; align-items: flex-start; }
@@ -64,7 +81,7 @@ body:has(#news:not([hidden])) #invites .founder { display: none; }
 #news .headline { display: block; color: var(--ink); text-decoration: none; font-family: "Pixelify Sans", Silkscreen, monospace; font-weight: 500;
                   font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
 #news .headline:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
-#news .byline { margin: 5px 0 0; }
+#news .byline { margin: 5px 0 0; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); }
 #news .byline .by { font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer;
                     text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 2px; }
 #news .byline .by:hover { color: var(--red); text-decoration-color: var(--red); }
@@ -92,12 +109,3 @@ body:has(#news:not([hidden])) #invites .founder { display: none; }
   #news .story.lead .face { width: 64px; height: 64px; }
 }
 
-/* a new notice, for everyone online: a strip of the paper at the top of the screen */
-#news-toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 7; max-width: min(560px, calc(100vw - 32px));
-              display: flex; gap: 10px; align-items: baseline; font: inherit; text-align: left; color: #1f1b17; cursor: pointer;
-              background: #ece3cd; border: 3px double #1f1b17; border-radius: 0; padding: 9px 14px;
-              box-shadow: 3px 3px 0 rgba(0,0,0,.45); animation: news-up .22s ease-out; }
-#news-toast[hidden] { display: none; }
-#invites #news-toast { position: static; transform: none; }
-#news-toast b { font-weight: 400; font-size: 10px; color: #a8322d; text-transform: uppercase; letter-spacing: .1em; flex: none; }
-#news-toast span { font-family: "Pixelify Sans", Silkscreen, monospace; font-weight: 500; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NEWS_PRS, NOTICE_MAX, cleanLine, mergedPulls, newNotice, prTitle, webhookSigned } from "../worker/news.js";
+import { NEWS_PRS, cleanLine, mergedPulls, prTitle, webhookSigned } from "../worker/news.js";
 
 test("a pull request's title loses its conventional-commit prefix and starts in capitals", () => {
   assert.equal(prTitle("feat(ui): collapsible commands card"), "Collapsible commands card");
@@ -25,15 +25,9 @@ test("only merged pull requests with a real author make the news, newest first",
   assert.equal(mergedPulls(many).length, NEWS_PRS);
 });
 
-test("an announcement is one clean line, never empty or too long", () => {
-  assert.equal(newNotice("   \n ", 1), null);
-  assert.equal(newNotice(null, 1), null);
-  const n = newNotice("hello‮ there\n\nfriends", 1000);
-  assert.equal(n.text, "hello there friends");
-  assert.equal(n.at, 1000);
-  assert.match(n.id, /^n[0-9a-z]+$/);
-  assert.equal(newNotice("x".repeat(1000), 1).text.length, NOTICE_MAX);
+test("a line from outside loses control and invisible characters", () => {
   assert.equal(cleanLine("a\u0000b", 10), "a b");
+  assert.equal(cleanLine("hello\u202e there\n\nfriends", 50), "hello there friends");
 });
 
 test("GitHub's webhook counts only with the right signature", async () => {
@@ -61,4 +55,15 @@ test("a pull request's banner is its first picture, only when uploaded to GitHub
   assert.equal(prBanner("no picture"), "");
   assert.equal(prBanner(null), "");
   assert.equal(mergedPulls([{ number: 7, title: "t", user: { login: "a" }, merged_at: "2026-11-01T00:00:00Z", body: `![b](${up})` }])[0].banner, up);
+});
+
+test("the ranking counts merged pull requests per author and lists their newest", async () => {
+  const { topContributors, TOP_LIST } = await import("../worker/news.js");
+  const pr = (number, login, day, merged = true) => ({ number, title: `feat: thing ${number}`, user: { login }, merged_at: merged ? `2026-11-${String(day).padStart(2, "0")}T00:00:00Z` : null });
+  const top = topContributors([pr(1, "ana", 1), pr(2, "Bia", 2), pr(3, "ana", 3), pr(4, "bia", 4), pr(5, "bia", 5, false), pr(6, "caio", 6), pr(7, "<x>", 7)]);
+  assert.deepEqual(top.map((c) => [c.login, c.prs]), [["Bia", 2], ["ana", 2], ["caio", 1]]); // a tie goes to who merged last
+  assert.deepEqual(top[1].list, [{ n: 3, title: "Thing 3" }, { n: 1, title: "Thing 1" }]);
+  const many = topContributors(Array.from({ length: 50 }, (_, i) => pr(i + 1, "zed", (i % 28) + 1)));
+  assert.equal(many[0].prs, 50);
+  assert.equal(many[0].list.length, TOP_LIST);
 });

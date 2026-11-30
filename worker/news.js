@@ -1,11 +1,9 @@
-// News board: what is new in the game (the repository's merged pull requests, read from GitHub with the
-// contributor counts) and the admins' announcements. Pure helpers here; the room keeps both in its storage
-// and serves them at GET /api/news (worker/index.js). ADR 022.
+// The paper at the newsstand: what is new in the game (the repository's merged pull requests, read from
+// GitHub with the contributor counts) and who contributed the most. Pure helpers here; the room keeps
+// the lists in its storage and serves them at GET /api/news (worker/index.js). ADR 022.
 
 export const NEWS_PRS = 40; // merged pull requests kept, newest first
-export const NOTICES = 10; // announcements kept, newest first
-export const NOTICE_MAX = 280; // characters in an announcement
-export const NEWS_FORMAT = 2; // what a stored list holds (2: banners); an older one is read again
+export const NEWS_FORMAT = 3; // what a stored list holds (2: banners, 3: the ranking); an older one is read again
 export const NEWS_FRESH_MS = 10 * 60_000; // the list is read from GitHub again after this long, when someone opens it
 
 const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
@@ -59,14 +57,32 @@ export function mergedPulls(pulls) {
   return out.sort((a, b) => b.at - a.at || b.n - a.n).slice(0, NEWS_PRS);
 }
 
+export const TOP_CONTRIBUTORS = 20; // contributors on the paper's ranking
+export const TOP_LIST = 30; // pull requests listed under each (the count is always the whole number)
+
 /**
- * An announcement as stored, or null if there is nothing to say.
- * @param {unknown} text @param {number} now
+ * The ranking: who had the most pull requests merged, each with the newest of them.
+ * @param {any[]} pulls GET /repos/{repo}/pulls?state=closed items
+ * @returns {{login: string, prs: number, list: {n: number, title: string}[]}[]} most first; ties to who merged last
  */
-export function newNotice(text, now) {
-  const t = cleanLine(text, NOTICE_MAX);
-  if (!t) return null;
-  return { id: "n" + now.toString(36) + Math.random().toString(36).slice(2, 6), text: t, at: now };
+export function topContributors(pulls) {
+  const by = new Map();
+  for (const pr of Array.isArray(pulls) ? pulls : []) {
+    const at = Date.parse(pr?.merged_at || "");
+    const login = typeof pr?.user?.login === "string" ? pr.user.login : "";
+    const n = pr?.number;
+    if (!Number.isFinite(at) || !LOGIN.test(login) || !Number.isSafeInteger(n) || n < 1) continue;
+    const key = login.toLowerCase();
+    if (!by.has(key)) by.set(key, { login, prs: 0, last: 0, all: [] });
+    const c = by.get(key);
+    c.prs++;
+    c.last = Math.max(c.last, at);
+    c.all.push({ n, title: prTitle(pr.title) || `#${n}`, at });
+  }
+  return [...by.values()]
+    .sort((a, b) => b.prs - a.prs || b.last - a.last)
+    .slice(0, TOP_CONTRIBUTORS)
+    .map((c) => ({ login: c.login, prs: c.prs, list: c.all.sort((a, b) => b.at - a.at).slice(0, TOP_LIST).map(({ n, title }) => ({ n, title })) }));
 }
 
 /**

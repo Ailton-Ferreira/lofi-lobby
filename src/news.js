@@ -1,7 +1,7 @@
 // The Lobby Gazette: a newsstand in the town, by the pond, where you read what is new in the game (each
 // merged pull request, with a link to it and to its author's profile in the game, or on GitHub without
-// an account) and the admins' notices. Press E at the stand to open the paper. The room serves both
-// lists at GET /api/news and says { t: "news" } when either changes (worker/news.js, ADR 022). A gold
+// an account) and who contributed the most. Press E at the stand to open the paper. The room serves it
+// at GET /api/news and says { t: "news" } when it changes (worker/news.js, ADR 022). A gold
 // marker turns over the stand while there is something you haven't read.
 import * as THREE from "three";
 import "./news.css";
@@ -140,10 +140,11 @@ export function ago(at, now = Date.now()) {
 }
 
 /**
- * @param {{ adminPassword: () => string, send: (msg: object) => boolean, openProfile: (n: number) => void,
- *   onUnseen?: (unseen: boolean) => void }} deps
+ * @param {{ openProfile: (n: number) => void,
+ *   showPrs: (el: HTMLElement, prs: number) => void, onUnseen?: (unseen: boolean) => void }} deps
+ *   showPrs draws the contributor badge (the ball of their tier and the count), as over a name
  */
-export function setupNews({ adminPassword, send, openProfile, onUnseen = () => {} }) {
+export function setupNews({ openProfile, showPrs, onUnseen = () => {} }) {
   const panel = $("div");
   panel.id = "news";
   panel.hidden = true;
@@ -157,20 +158,25 @@ export function setupNews({ adminPassword, send, openProfile, onUnseen = () => {
   const mast = $("header");
   const issue = $("p", "issue");
   mast.append($("p", "kicker", "all the news that fits the lobby"), $("h2", "", "The Lobby Gazette"), issue);
+  // the paper's two pages: the news, and the ranking of who built the game
+  let page = "news";
+  const pages = $("nav");
+  for (const [id, label] of [["news", "front page"], ["top", "top contributors"]]) {
+    const b = $("button", "", label);
+    b.type = "button";
+    b.dataset.page = id;
+    b.addEventListener("click", () => ((page = id), draw(), (body.scrollTop = 0)));
+    pages.append(b);
+  }
+  mast.append(pages);
   const body = $("div", "body");
   sheet.append(close, mast, body);
   panel.append(sheet);
   document.body.append(panel);
-  const toast = $("button", "", "");
-  toast.id = "news-toast";
-  toast.type = "button";
-  toast.hidden = true;
-  document.body.append(toast);
-
-  let data = { repo: "", prs: [], notices: [] };
+  let data = { repo: "", prs: [], top: [] };
   let seen = 0;
   try { seen = Number(localStorage.getItem("news-seen")) || 0; } catch {}
-  const newest = () => Math.max(data.prs[0]?.at || 0, data.notices[0]?.at || 0);
+  const newest = () => data.prs[0]?.at || 0;
   const mark = () => onUnseen(newest() > seen && panel.hidden);
 
   async function load() {
@@ -181,42 +187,80 @@ export function setupNews({ adminPassword, send, openProfile, onUnseen = () => {
       data = {
         repo: typeof d.repo === "string" && REPO.test(d.repo) ? d.repo : "",
         prs: Array.isArray(d.prs) ? d.prs.filter((p) => LOGIN.test(p?.login) && Number.isSafeInteger(p?.n)) : [],
-        notices: Array.isArray(d.notices) ? d.notices : [],
+        top: Array.isArray(d.top) ? d.top.filter((c) => LOGIN.test(c?.login) && Array.isArray(c?.list)) : [],
       };
       mark();
       if (!panel.hidden) draw();
     } catch {}
   }
 
-  const isAdmin = () => !!adminPassword();
   // a story: one merged pull request. The headline goes to the pull request; the byline and the picture
   // to its author's profile in the game (or on GitHub, without an account)
-  function story(pr, lead) {
-    const item = $("article", lead ? "story lead" : "story");
-    const who = `https://github.com/${pr.login}`;
-    const account = Number.isSafeInteger(pr.account) && pr.account >= 0 ? pr.account : -1;
-    const author = (cls, child) => {
-      const el = account >= 0 ? $("button", cls) : $("a", cls);
-      if (account >= 0) {
-        el.type = "button";
-        el.title = `@${pr.login}'s profile in the game`;
-        el.addEventListener("click", () => openProfile(account));
-      } else {
-        el.href = who;
-        el.target = "_blank";
-        el.rel = "noopener noreferrer";
-        el.title = `@${pr.login} on GitHub`;
-      }
-      el.append(child);
-      return el;
-    };
+  // someone's name or picture: a button to their profile in the game, or a link to GitHub without an account
+  function person(who, cls, child) {
+    const account = Number.isSafeInteger(who.account) && who.account >= 0 ? who.account : -1;
+    const el = account >= 0 ? $("button", cls) : $("a", cls);
+    if (account >= 0) {
+      el.type = "button";
+      el.title = `@${who.login}'s profile in the game`;
+      el.addEventListener("click", () => openProfile(account));
+    } else {
+      el.href = `https://github.com/${who.login}`;
+      el.target = "_blank";
+      el.rel = "noopener noreferrer";
+      el.title = `@${who.login} on GitHub`;
+    }
+    el.append(child);
+    return el;
+  }
+  const photo = (login, size) => {
     const img = $("img");
-    img.src = `${who}.png?size=${lead ? 160 : 64}`;
+    img.src = `https://github.com/${login}.png?size=${size}`;
     img.alt = "";
     img.loading = "lazy";
     img.referrerPolicy = "no-referrer";
+    return img;
+  };
+  const prLink = (n) => (data.repo ? `https://github.com/${data.repo}/pull/${n}` : "https://github.com");
+  // the ranking: who had the most pull requests merged, with their badge and the list of them
+  function ranking() {
+    const sec = $("section", "ranking");
+    sec.append($("h3", "", "top contributors"));
+    if (!data.top.length) sec.append($("p", "empty", "the presses are warming up: the list comes from GitHub, give it a minute"));
+    data.top.forEach((c, i) => {
+      const row = $("article", i < 3 ? "rank podium" : "rank");
+      const badge = $("span", "prs");
+      showPrs(badge, c.prs | 0);
+      const head = $("div", "who");
+      head.append($("b", "place", String(i + 1)), person(c, "face", photo(c.login, 96)), person(c, "by", "@" + c.login), badge);
+      const list = $("details");
+      list.open = i < 3;
+      const more = c.prs > c.list.length ? ` (the newest ${c.list.length})` : "";
+      list.append($("summary", "", `${c.prs === 1 ? "the pull request" : `the ${c.prs} pull requests`} merged${more}`));
+      const ul = $("ul");
+      for (const pr of c.list) {
+        if (!Number.isSafeInteger(pr?.n)) continue;
+        const a = $("a", "", typeof pr.title === "string" ? pr.title : `#${pr.n}`);
+        a.href = prLink(pr.n);
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        const li = $("li");
+        li.append($("small", "", `#${pr.n}`), a);
+        ul.append(li);
+      }
+      list.append(ul);
+      row.append(head, list);
+      sec.append(row);
+    });
+    return sec;
+  }
+  function story(pr, lead) {
+    const item = $("article", lead ? "story lead" : "story");
+    const who = `https://github.com/${pr.login}`;
+    const author = (cls, child) => person(pr, cls, child);
+    const img = photo(pr.login, lead ? 160 : 64);
     const title = $("a", "headline", pr.title);
-    title.href = data.repo ? `https://github.com/${data.repo}/pull/${pr.n}` : who;
+    title.href = data.repo ? prLink(pr.n) : who;
     title.target = "_blank";
     title.rel = "noopener noreferrer";
     const byline = $("p", "byline");
@@ -247,46 +291,8 @@ export function setupNews({ adminPassword, send, openProfile, onUnseen = () => {
     issue.textContent = [top ? `No. ${top.n}` : "", new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), "Twinleaf"]
       .filter(Boolean).join("  ·  ");
     body.replaceChildren();
-    // notices: the admins', newest first; the admin writes and takes them down here
-    if (data.notices.length || isAdmin()) {
-      const sec = $("section", "notices");
-      const stamp = $("h3");
-      stamp.append($("span", "", "notice"));
-      sec.append(stamp);
-      if (isAdmin()) {
-        const form = $("form", "compose");
-        const text = $("textarea");
-        text.maxLength = 280;
-        text.rows = 2;
-        text.placeholder = "write a notice for everyone…";
-        const post = $("button", "", "print it");
-        post.type = "submit";
-        form.append(text, post);
-        form.addEventListener("submit", (e) => {
-          e.preventDefault();
-          const t = text.value.trim();
-          if (!t) return;
-          if (send({ t: "notice", text: t, password: adminPassword() })) text.value = "";
-        });
-        // keys typed here are text, not the game's shortcuts
-        text.addEventListener("keydown", (e) => e.stopPropagation());
-        sec.append(form);
-      }
-      for (const n of data.notices) {
-        const item = $("article", "notice");
-        item.append($("p", "", n.text), $("small", "", ago(n.at)));
-        if (isAdmin()) {
-          const del = $("button", "del", "×");
-          del.type = "button";
-          del.setAttribute("aria-label", "take this notice down");
-          del.title = "take it down";
-          del.addEventListener("click", () => send({ t: "notice-del", id: n.id, password: adminPassword() }));
-          item.append(del);
-        }
-        sec.append(item);
-      }
-      body.append(sec);
-    }
+    for (const b of pages.children) b.classList.toggle("on", b.dataset.page === page);
+    if (page === "top") return void body.append(ranking());
     // what's new: the newest pull request as the front-page story, the rest in two columns
     const sec = $("section", "stories");
     sec.append($("h3", "", "new in the game"));
@@ -303,7 +309,7 @@ export function setupNews({ adminPassword, send, openProfile, onUnseen = () => {
   function show() {
     if (!panel.hidden) return;
     panel.hidden = false;
-    toast.hidden = true;
+    page = "news";
     draw();
     load();
     seen = Math.max(Date.now(), newest());
@@ -317,24 +323,12 @@ export function setupNews({ adminPassword, send, openProfile, onUnseen = () => {
   close.addEventListener("click", hide);
   panel.addEventListener("pointerdown", (e) => e.target === panel && hide()); // outside the sheet
   addEventListener("keydown", (e) => e.key === "Escape" && !panel.hidden && hide());
-  toast.addEventListener("click", show);
 
-  let toastTimer = 0;
   load();
   return {
     show,
     close: hide,
     isOpen: () => !panel.hidden,
-    // the room says the paper changed: read it again; a new notice also shows for a while
-    changed(notice) {
-      load();
-      if (!notice?.text || !panel.hidden) return;
-      toast.replaceChildren($("b", "", "notice"), $("span", "", notice.text));
-      // at the top of the stack of invites and notices (src/social.js), so they don't cover each other
-      (document.querySelector("#invites") || document.body).prepend(toast);
-      toast.hidden = false;
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => (toast.hidden = true), 12000);
-    },
+    changed: load, // the room says the paper changed: read it again
   };
 }

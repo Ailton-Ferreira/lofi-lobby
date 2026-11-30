@@ -4451,7 +4451,7 @@ function connect() {
       try { localStorage.removeItem("github-session"); } catch {}
       social.sessionEnded();
     }
-    else if (m.t === "news") news.changed(m.notice);
+    else if (m.t === "news") news.changed();
     else if (m.t === "admin-ok") {
       // the server accepted the password typed after /admin: keep it and reload to show the controls
       try { localStorage.setItem("admin-password", pendingPassword); } catch {}
@@ -5283,11 +5283,10 @@ const wall = setupWall({
     dispatchEvent(new Event("resize")); // floating panels (emotes, graphics) find their buttons again
   });
 }
-// the news board: announcements and what is new (each merged pull request)
+// the paper at the newsstand: what is new (each merged pull request) and the top contributors
 const news = setupNews({
-  adminPassword: () => { try { return localStorage.getItem("admin-password") || ""; } catch { return ""; } },
-  send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
   openProfile: (n) => social.openProfile(n), // an author's profile in the game
+  showPrs, // the contributor badge, as over a name
   onUnseen: (unseen) => (newsstand.marker.visible = unseen), // the gold marker over the stand
 });
 const newsPrompt = Object.assign(document.createElement("button"), { id: "news-prompt", type: "button" });
