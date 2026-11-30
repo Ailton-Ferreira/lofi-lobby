@@ -4,6 +4,7 @@
 // GitHub login behind it.
 // The screens say little: icons with a label on hover, a green dot for who is online.
 import "./social.css";
+import { cleanLinks, githubUrl, linkedinUrl, SITE_MAX } from "../worker/links.js";
 
 // What each medal is. The room only says which ones an account has (by id).
 export const MEDALS = {
@@ -36,6 +37,10 @@ const ICON = {
   logout: svg('<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>'),
   dock: svg('<path d="M4 5h16v14H4zM14 5v14"/>'),
   send: svg('<path d="m5 12 14-7-5 14-3-6z"/>'),
+  heart: svg('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', 14),
+  link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
+  linkedin: svg('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/>', 12),
+  site: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', 12),
   // GitHub's mark: the one the page already draws for the repository link
   github: document.querySelector("#github svg")?.outerHTML || "",
 };
@@ -200,9 +205,10 @@ export function setupSocial(game) {
       side.append($("div", { className: "medals" }, ...medals.map((x) =>
         $("button", { className: "medal", type: "button" }, $("img", { src: x.img, alt: x.name, width: 24, height: 24 }), $("span", { className: "tip" }, $("b", { textContent: x.name }), x.text)))));
     }
+    side.append(likeButton(m));
     const again = () => game.send({ t: "profile", n: m.n });
     const acts = [];
-    if (self) acts.push(confirmIcon("logout", "log out", "log out?", () => (closeAll(), game.logout())));
+    if (self) acts.push(icon("link", "edit your links", () => swapLinks(linksForm(m, () => swapLinks(linksRow(m.links || {}))))), confirmIcon("logout", "log out", "log out?", () => (closeAll(), game.logout())));
     else if (m.relation === "guest") acts.push(icon("github", "log in", () => (closeAll(), game.login()), "github"));
     else {
       acts.push(m.chat ? icon("chat", "message", () => (closeAll(), openChat(m.n, m)), "main")
@@ -242,12 +248,102 @@ export function setupSocial(game) {
     };
     if (m.bio) about = [written()];
     else if (self) about = [edit()];
+    // the links, or their form while the owner edits them: whichever is on screen is swapped for the other
+    let links = linksRow(m.links || {});
+    const swapLinks = (next) => (links.replaceWith(next), (links = next));
     profile.replaceChildren(
-      head(m, `#${m.n}`, `since ${day(m.at)}${self ? ` · github @${m.login} (only you see this)` : ""}`),
+      head(m, `#${m.n}`, `since ${day(m.at)}${self ? ` · github @${m.login}${m.showGithub ? "" : " (only you see this)"}` : ""}`),
       $("div", { className: "body" }, lookOf(m.gender, m.cap), side),
       ...about,
+      links,
       $("div", { className: "actions" }, ...acts, ...extraActions()),
     );
+  }
+
+  // ---- likes ----
+  // The heart and how many accounts liked the profile. Someone else's, with an account of your own:
+  // a tap likes it, another takes it back (once per account: the room keeps it so). The count moves
+  // at once; the room's answer draws the profile again with the real one.
+  function likeButton(m) {
+    const count = (n) => [$("span", { innerHTML: ICON.heart }), String(n)];
+    const shown = (kind, label) => {
+      const el = $("span", { className: "like " + kind, title: label }, ...count(m.likes | 0));
+      el.setAttribute("role", "img");
+      el.setAttribute("aria-label", `${m.likes | 0} likes: ${label}`);
+      return el;
+    };
+    if (m.relation === "self") return shown("self", "accounts that liked your profile");
+    if (m.relation === "guest") return shown("off", "log in with github to like");
+    let liked = !!m.liked;
+    let likes = m.likes | 0;
+    const b = $("button", { className: "like", type: "button" });
+    const draw = () => {
+      b.classList.toggle("on", liked);
+      b.title = liked ? "you liked this profile: take it back" : "like this profile";
+      b.setAttribute("aria-label", `like this profile (${likes})`);
+      b.setAttribute("aria-pressed", String(liked));
+      b.replaceChildren(...count(likes));
+    };
+    b.addEventListener("click", () => {
+      if (b.disabled) return;
+      if (!game.send({ t: "profile-like", n: m.n, on: !liked })) return game.say("you are offline: try again in a moment");
+      liked = !liked;
+      likes += liked ? 1 : -1;
+      draw();
+      // one tap at a time: the room's answer draws a new button with the real count. If no answer comes
+      // (the rate limit dropped it), the profile is asked for again, so the heart never shows what was not saved
+      b.disabled = true;
+      setTimeout(() => b.isConnected && game.send({ t: "profile", n: m.n }), 3000);
+    });
+    draw();
+    return b;
+  }
+
+  // ---- links ----
+  // What the profile shows: GitHub (the proven login), LinkedIn and a site, each opening in a new tab.
+  function linksRow(links) {
+    const row = $("div", { className: "links" });
+    const add = (href, glyph, label) => {
+      const a = $("a", { href, target: "_blank", rel: "noopener noreferrer nofollow ugc", title: href, innerHTML: glyph });
+      a.append(label); // textContent: what a player typed never becomes HTML
+      row.append(a);
+    };
+    if (links.github) add(githubUrl(links.github), ICON.github, "@" + links.github);
+    if (links.linkedin) add(linkedinUrl(links.linkedin), ICON.linkedin, "linkedin");
+    if (links.site) add(links.site, ICON.site, new URL(links.site).hostname.replace(/^www\./, ""));
+    return row;
+  }
+  // Its owner edits them in place: the same rules as the room (worker/links.js) say what is wrong before sending.
+  function linksForm(m, cancel) {
+    const field = (props, label) => {
+      const input = $("input", { type: "text", autocomplete: "off", spellcheck: false, ...props });
+      input.setAttribute("aria-label", label);
+      return input;
+    };
+    const github = $("input", { type: "checkbox", checked: !!m.showGithub });
+    const linkedin = field({ value: m.links?.linkedin || "", maxLength: 200, placeholder: "your-handle" }, "linkedin handle");
+    const site = field({ value: m.links?.site || "", maxLength: SITE_MAX + 8, placeholder: "https://your-site.com" }, "your site");
+    const error = $("small", { className: "err", role: "alert" });
+    const form = $("form", { className: "edit-links" },
+      $("label", {}, github, "show my github ", $("b", { textContent: "@" + (m.login || "") })),
+      $("label", {}, $("span", { className: "pre", textContent: "linkedin.com/in/" }), linkedin),
+      $("label", {}, $("span", { className: "pre", textContent: "site" }), site),
+      error,
+      $("div", { className: "actions" },
+        $("button", { className: "ico main", type: "submit", innerHTML: ICON.yes, title: "save the links", ariaLabel: "save the links" }),
+        icon("no", "cancel", cancel)),
+    );
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const checked = cleanLinks({ github: github.checked, linkedin: linkedin.value, site: site.value });
+      if (checked.error) return (error.textContent = checked.error);
+      if (!game.send({ t: "links", ...checked.links })) return (error.textContent = "you are offline: try again in a moment");
+      error.textContent = "";
+      // the room's answer draws the profile again, with the links as everyone sees them
+    });
+    form.addEventListener("keydown", (e) => e.key === "Escape" && (e.stopPropagation(), cancel()));
+    setTimeout(() => linkedin.focus());
+    return form;
   }
 
   // ---- friends ----
