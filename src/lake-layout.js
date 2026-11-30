@@ -171,7 +171,7 @@ export function lakeLayout(seed = 20261127) {
       if (inside && !edge(c, r)) continue;
       if (!inside && (c < 0 ? r < 17 : r < 0 && c < 13)) continue; // west is the lake, north the cliff
       if (c >= PORTAL_COLS[0] - 1 && c <= PORTAL_COLS[1] + 1 && r >= 17) continue; // the path in
-      if (r >= -1 && r <= 1 && c >= 13 && c <= 19) continue; // push north pine line further back behind cabin roof & chimney
+      if (r >= 0 && r <= 1 && c >= 13 && c <= 19) continue; // keep r=0..1 clear so r=-1 (z=-41.6) frames right behind the cabin roof
       if (inside && kind(c, r) !== "g") continue;
       if (inside && rnd() < 0.08) continue;
       pines.push({ x: cx(c) + (rnd() - 0.5) * 1.2, z: cz(r) + (rnd() - 0.5) * 1.2, s: 0.95 + rnd() * 0.3, rot: rnd() * Math.PI * 2, r: 1.4 });
