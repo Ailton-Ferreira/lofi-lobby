@@ -16,6 +16,7 @@ import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
 import { createLake } from "./lake.js";
+import { createColumns } from "./columns.js";
 import { cellAt as lakeCellAt } from "./lake-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
@@ -1967,6 +1968,14 @@ addEventListener("keydown", (e) => {
 });
 
 let townMeshes = [];
+// the meshes a straight-down ray at (x, z) can meet: the same hits as townMeshes, far fewer to test
+// (src/columns.js); measured once per set of meshes, so the town and the Lago each have their own
+const townColumns = new WeakMap();
+function townAt(x, z) {
+  let c = townColumns.get(townMeshes);
+  if (!c || c.n !== townMeshes.length) townColumns.set(townMeshes, (c = { n: townMeshes.length, ...createColumns(townMeshes) }));
+  return c.at(x, z);
+}
 const waterMeshes = new Set();
 const edgeMeshes = new Set();
 const solidBoxes = [];
@@ -2034,7 +2043,7 @@ const _rayFrom = new THREE.Vector3();
 // the town under (x, z), from the top down
 function rayDown(x, z) {
   ray.set(_rayFrom.set(x, 200, z), DOWN);
-  return ray.intersectObjects(meshesUnder(x, z), false);
+  return ray.intersectObjects(townAt(x, z), false); // #113's columns: one index per scene (#89's grid only knew the town)
 }
 // Height of the highest surface at that point (ground, or top of house/tree/fence)
 function topHeight(x, z) {
