@@ -58,6 +58,7 @@
 - Progressive mute for chat spam (rate exceeded, or the same text 4+ times in a row): warning, then 15 s, 1 min, 5 min, 30 min.
 
 ### Changed
+- **Walking costs less**: the rays that find the ground's height, water and steps under a trainer now ask only the few town pieces standing over that spot (`src/columns.js`) instead of all of the town's ~1,250. Same results (a test checks thousands of spots against the old way); each ray is about 6 times faster, and a frame while walking takes about a third less time. It helps most in a full room, where every other trainer's height is looked up every frame.
 - **Accounts are kept in a database** (Cloudflare D1) instead of the room, ready for more rooms. Every account keeps its number, date, friends and medals. Whoever was logged in before logs in once more the next time they open the game (a card says so) and is back in the same account. An account is now tied to your GitHub user, not to your login's name: rename yourself at GitHub and the account is still yours.
 - **The GitHub login asks to read your e-mail** (GitHub shows it on its authorization screen). The account keeps your verified primary e-mail; it is not shown to anyone and nothing is sent to it.
 - **The YouTube player is off the screen**: the card in the bottom left corner is gone. The radio plays as before, and its mute button and volume are in the top card (the admin's song buttons too).

@@ -9,6 +9,7 @@ import { addSitFrames, sitFramePos } from "./ground-sit.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
 import { createLake } from "./lake.js";
+import { createColumns } from "./columns.js";
 import { cellAt as lakeCellAt } from "./lake-layout.js";
 import "./scenes.css";
 import { createOwl } from "./owl.js";
@@ -1344,7 +1345,7 @@ function surfaceAt(x, z) {
   if (!townMeshes.length || surfaceBudget <= 0) return null;
   surfaceBudget--;
   ray.set(new THREE.Vector3(Math.round(x), 200, Math.round(z)), DOWN);
-  const hits = ray.intersectObjects(townMeshes, false);
+  const hits = ray.intersectObjects(townAt(Math.round(x), Math.round(z)), false);
   const wet = hits.find((h) => waterMeshes.has(h.object));
   s = wet ? { y: wet.point.y, water: true } : hits[0] ? { y: hits[0].point.y, water: false } : { y: 0, water: false };
   surfaceCache.set(key, s);
@@ -1608,6 +1609,14 @@ function updateFireflies() {
 }
 
 let townMeshes = [];
+// the meshes a straight-down ray at (x, z) can meet: the same hits as townMeshes, far fewer to test
+// (src/columns.js); measured once per set of meshes, so the town and the Lago each have their own
+const townColumns = new WeakMap();
+function townAt(x, z) {
+  let c = townColumns.get(townMeshes);
+  if (!c || c.n !== townMeshes.length) townColumns.set(townMeshes, (c = { n: townMeshes.length, ...createColumns(townMeshes) }));
+  return c.at(x, z);
+}
 const waterMeshes = new Set();
 const edgeMeshes = new Set();
 const solidBoxes = [];
@@ -1642,7 +1651,7 @@ function inPond(x, z) {
 function isWater(x, z) {
   if (!waterMeshes.size) return false;
   ray.set(new THREE.Vector3(x, 200, z), DOWN);
-  const hits = ray.intersectObjects(townMeshes, false);
+  const hits = ray.intersectObjects(townAt(x, z), false);
   return (
     hits.length > 0 &&
     (waterMeshes.has(hits[0].object) || edgeMeshes.has(hits[0].object))
@@ -1656,7 +1665,7 @@ function topHeight(x, z) {
   ray.set(new THREE.Vector3(x, 200, z), DOWN);
   // ignore the pond edge stones: they are walls, not floor
   const hits = ray
-    .intersectObjects(townMeshes, false)
+    .intersectObjects(townAt(x, z), false)
     .filter((h) => !edgeMeshes.has(h.object));
   return hits.length ? hits[0].point.y : 0;
 }
@@ -1664,7 +1673,7 @@ function topHeight(x, z) {
 function groundHeight(x, z) {
   if (!townMeshes.length) return 0;
   ray.set(new THREE.Vector3(x, 200, z), DOWN);
-  const hits = ray.intersectObjects(townMeshes, false);
+  const hits = ray.intersectObjects(townAt(x, z), false);
   return hits.length ? hits[hits.length - 1].point.y : 0;
 }
 
@@ -1892,7 +1901,7 @@ function buildCatNavGrid() {
     let hit = groundCache.get(key);
     if (hit) return hit;
     ray.set(new THREE.Vector3(x, 200, z), DOWN);
-    const hits = ray.intersectObjects(townMeshes, false);
+    const hits = ray.intersectObjects(townAt(x, z), false);
     const water = hits.length > 0 && (waterMeshes.has(hits[0].object) || edgeMeshes.has(hits[0].object));
     const floorHits = hits.filter((h) => !edgeMeshes.has(h.object));
     hit = {
