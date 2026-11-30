@@ -175,3 +175,10 @@ test("an instancing budget: few kinds of thing, each drawn once", () => {
   assert.ok(layout.pines.length < 400);
   assert.ok(layout.flowers.length + layout.cattails.length < 600);
 });
+
+test("no south pines block the camera sightline in front of the cabin", () => {
+  const blocking = layout.pines.filter(
+    (p) => p.x > layout.cabin.x - 8 && p.x < layout.cabin.x + 8 && p.z > layout.cabin.z,
+  );
+  assert.equal(blocking.length, 0);
+});

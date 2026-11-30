@@ -171,6 +171,7 @@ export function lakeLayout(seed = 20261127) {
       if (inside && !edge(c, r)) continue;
       if (!inside && (c < 0 ? r < 17 : r < 0 && c < 13)) continue; // west is the lake, north the cliff
       if (c >= PORTAL_COLS[0] - 1 && c <= PORTAL_COLS[1] + 1 && r >= 17) continue; // the path in
+      if (c >= 5 && c <= 11 && r >= 22) continue; // clear sightline in front of the lakeside cabin
       if (inside && kind(c, r) !== "g") continue;
       if (inside && rnd() < 0.08) continue;
       pines.push({ x: cx(c) + (rnd() - 0.5) * 1.2, z: cz(r) + (rnd() - 0.5) * 1.2, s: 0.95 + rnd() * 0.3, rot: rnd() * Math.PI * 2, r: 1.4 });
@@ -178,13 +179,13 @@ export function lakeLayout(seed = 20261127) {
   // Lakeside wooden cabin on the south-west grassy shore, clear of both picnic tables and the south pines
   const cabin = {
     x: -8.8,
-    z: 24.4,
+    z: 23.0,
     boxX: -8.8,
-    boxZ: 25.3,
+    boxZ: 23.9,
     w: 9.8,
     d: 9.8,
     scale: 0.82,
-    door: { x: -8.8, z: 31.3 },
+    door: { x: -8.8, z: 29.9 },
   };
   const insideCabin = (p) => Math.abs(p.x - cabin.boxX) < cabin.w / 2 + 1.1 && Math.abs(p.z - cabin.boxZ) < cabin.d / 2 + 1.4;
   // rocks: on the shore, and a few in the water under the cliff
