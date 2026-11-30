@@ -169,7 +169,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
+const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], typing: [2, 0.4], "typing-stop": [10, 2], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -848,7 +848,7 @@ export class Room {
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
     let type = "other";
-    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "emote") type = m.t;
+    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "emote" || m.t === "typing" || m.t === "typing-stop") type = m.t;
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
     else if (SOCIAL.includes(m.t)) type = "social";
@@ -1062,7 +1062,25 @@ export class Room {
       const command = { idx: Math.max(0, Math.min(999, m.idx | 0)), at: Date.now() };
       await this.state.storage.put("radio", command);
       this.broadcast({ t: "radio", command });
+    } else if (m.t === "typing") {
+      const draft = typeof m.text === "string" ? m.text.trim() : "";
+      if (!draft || draft.startsWith("/")) return;
+      const spam = this.spamOf(p.ip, Date.now());
+      if (spam.mutedUntil > Date.now()) return;
+      p.typingAt = Date.now();
+      ws.serializeAttachment(p);
+      say({ t: "typing", id: p.id }, ws);
+    } else if (m.t === "typing-stop") {
+      if (!p.typingAt) return;
+      delete p.typingAt;
+      ws.serializeAttachment(p);
+      say({ t: "typing-stop", id: p.id }, ws);
     } else if (m.t === "chat") {
+      if (p.typingAt) {
+        delete p.typingAt;
+        ws.serializeAttachment(p);
+        say({ t: "typing-stop", id: p.id }, ws);
+      }
       const text = cleanChat(cleanText(m.text, 140), 140);
       if (text === null) return void ws.send(JSON.stringify({ t: "error", msg: "message blocked" }));
       if (!text) return;

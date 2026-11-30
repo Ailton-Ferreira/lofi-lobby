@@ -751,6 +751,8 @@ export function setupSocial(game) {
       if (!game.send({ t: "dm", n: active, text })) game.say("you are offline: the message was not sent");
       return true;
     },
+    /** Whether the shared input currently targets the public room rather than a private chat. */
+    isRoomChat: () => active === "room",
     sessionEnded,
     /** @returns {"global"|"local"} the room chat the box talks to (the one open last, when a private chat is open) */
     roomScope: () => lastRoom,

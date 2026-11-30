@@ -4089,6 +4089,7 @@ const otherGear = (o) =>
     shape: (d) => bodyShape(o.tex, o.cfg, d),
   }));
 function removeOther(id) {
+  hideTyping(id);
   const o = others.get(id);
   if (!o) return;
   scene.remove(o.mesh);
@@ -4176,6 +4177,8 @@ function connect() {
     }
     else if (m.t === "joined") createOther(m.player);
     else if (m.t === "left") removeOther(m.id);
+    else if (m.t === "typing") showTyping(m.id);
+    else if (m.t === "typing-stop") hideTyping(m.id);
     else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n, { at: m.at, scope: m.scope });
     else if (social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
     else if (rps.onMessage(m)) {} // rock, paper, scissors with someone nearby (src/rps.js)
@@ -4429,6 +4432,13 @@ const chatList = (scope) => (scope === "local" ? elMsgsLocal : elMsgs);
 const chatTime = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const elInput = document.querySelector("#msg");
 const bubbles = new Map(); // owner (mesh) -> { el, until }
+const typingIndicators = new Map(); // player id -> { el, owner, until }
+const TYPING_IDLE_MS = 3000;
+const TYPING_REFRESH_MS = 2500;
+const TYPING_TIMEOUT_MS = 6000;
+let lastTypingSentAt = 0;
+let roomTyping = false;
+let typingStopTimer = 0;
 // any text field (chat or the admin login): game keys and the Enter shortcut stay out of it
 const typing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
 
@@ -4526,6 +4536,7 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date
 }
 
 function showBubble(owner, text, mention = false) {
+  for (const [id, indicator] of typingIndicators) if (indicator.owner === owner) hideTyping(id);
   let b = bubbles.get(owner);
   if (!b) {
     b = {
@@ -4694,6 +4705,51 @@ function updateSitPrompt(seat) {
   sitPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   sitPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
+function showTyping(id) {
+  const owner = others.get(id)?.mesh;
+  if (!owner) return;
+  let indicator = typingIndicators.get(id);
+  if (!indicator) {
+    const el = document.createElement("div");
+    el.className = "typing-cloud";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML = "<i></i><i></i><i></i>";
+    document.body.append(el);
+    indicator = { el, owner, until: 0 };
+    typingIndicators.set(id, indicator);
+  }
+  indicator.owner = owner;
+  indicator.until = performance.now() + TYPING_TIMEOUT_MS;
+  indicator.el.style.opacity = 1;
+}
+function hideTyping(id) {
+  const indicator = typingIndicators.get(id);
+  if (!indicator) return;
+  indicator.el.remove();
+  typingIndicators.delete(id);
+}
+function updateTypingIndicators() {
+  const now = performance.now();
+  for (const [id, indicator] of typingIndicators) {
+    const { owner, el } = indicator;
+    if (!owner.parent || now > indicator.until) {
+      hideTyping(id);
+      continue;
+    }
+    const bubble = bubbles.get(owner);
+    if (bubble && now <= bubble.until) {
+      el.style.opacity = 0;
+      continue;
+    }
+    el.style.opacity = 1;
+    const baseY = owner.position.y + (owner.userData.lift || 0);
+    _v.set(owner.position.x, baseY + owner.scale.y * 0.95 + headCatLift(owner), owner.position.z).project(camera);
+    _v.y += 42 / (innerHeight / 2);
+    el.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+    el.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+  }
+}
+
 function updateBubbles() {
   const now = performance.now();
   for (const [owner, b] of bubbles) {
@@ -4801,6 +4857,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) clea
 addEventListener("focus", clearMentionTitle);
 
 function receiveChat(id, name, text, admin, color, prs, n, where) {
+  hideTyping(id);
   addToHistory(name, text, id, admin, color, prs, n, where);
   const owner = id === myId || id === "me" ? sprite : others.get(id)?.mesh;
   const mentioned = id !== myId && id !== "me" && mentionsMe(mentionParts(text));
@@ -4814,6 +4871,7 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = elInput.value.trim().slice(0, 140);
   elInput.value = "";
+  stopRoomTyping();
   if (/^\/admin$/i.test(text)) return openAdminLogin();
   // contributors: /github proves your GitHub login, and the room shows your merged pull requests
   if (/^\/github$/i.test(text)) return startGithubLogin();
@@ -5025,6 +5083,29 @@ const rps = createRps({
   touch: MOBILE,
   roomNow,
 });
+function stopRoomTyping() {
+  clearTimeout(typingStopTimer);
+  typingStopTimer = 0;
+  if (roomTyping && MULTIPLAYER && ws?.readyState === 1) ws.send(JSON.stringify({ t: "typing-stop" }));
+  roomTyping = false;
+}
+function updateRoomTyping() {
+  clearTimeout(typingStopTimer);
+  const text = elInput.value.trim();
+  if (!text || text.startsWith("/") || !social.isRoomChat() || !MULTIPLAYER || ws?.readyState !== 1) {
+    stopRoomTyping();
+    return;
+  }
+  const now = Date.now();
+  if (now - lastTypingSentAt >= TYPING_REFRESH_MS) {
+    ws.send(JSON.stringify({ t: "typing", text }));
+    lastTypingSentAt = now;
+    roomTyping = true;
+  }
+  typingStopTimer = setTimeout(stopRoomTyping, TYPING_IDLE_MS);
+}
+elInput.addEventListener("input", updateRoomTyping);
+elInput.addEventListener("blur", stopRoomTyping);
 // near the board: a prompt over it ("E" or tap to read)
 const wallPrompt = Object.assign(document.createElement("button"), { id: "wall-prompt", type: "button" });
 wallPrompt.innerHTML = MOBILE ? "tap to read the wall" : "<kbd>E</kbd> read the wall";
@@ -5964,6 +6045,7 @@ function loop() {
   updateNameTags();
   updateBubbles();
   emotes.update();
+  updateTypingIndicators();
   updateSitPrompt(eNow === "sit" ? freeSeat : -1);
   updateCoasterSign();
   updateWallPrompt();
