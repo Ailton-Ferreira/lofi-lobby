@@ -85,6 +85,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Rock, paper, scissors | Two players close by, in the same scene; the room keeps the secret picks and every invite and match in its storage, and tells only the two players (`worker/rps.js`, `src/rps.js`); the rules are a pure, tested module (`src/rps-rules.js`) | [ADR 018](docs/adr/018-private-rock-paper-scissors.md) |
 | Links and likes on a profile | GitHub (the proven login, only when its owner ticks it), a LinkedIn handle and one `https` site, checked by the same rules on both sides (`worker/links.js`); a like is a row of `profile_likes` in D1 whose primary key is the pair of accounts, so one per account | [ADR 019](docs/adr/019-profile-links-and-likes.md) |
 | Graphics quality | Client-side **settings panel** (`#quality`) and **L** preset toggle (`full` / `low` / `custom`), persisted in `localStorage`: dynamic shadows, lighting effects, rain particles, ambient animations, 75% resolution, and 30 fps cap | [ADR 020](docs/adr/020-client-side-graphics-quality.md) |
+| See-through | Inside a circle around your trainer, what stands in front of you (nearer the camera, over your feet) is drawn half see-through, fading to the edge: a dither in the materials' shaders (`src/see-through.js`), so nothing is sorted and the ground is never cut | [ADR 021](docs/adr/021-see-through-around-your-trainer.md) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per connection | [SECURITY.md](SECURITY.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
@@ -112,6 +113,7 @@ src/
   lake.js           the lake scene, built from the town's pieces
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
   columns.js        which meshes stand over a point, for the height and water rays (tested)
+  see-through.js    half see-through circle around you on what stands in front
 test/               unit tests (npm test)
 public/assets/      Twinleaf FBX model, textures and male/female trainer sheets
 worker/index.js     Worker (static assets + /ws routing) and the Room Durable Object

@@ -21,6 +21,7 @@ import { cellAt as lakeCellAt } from "./lake-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR, LUCARIO_RADIUS } from "./lucario.js";
+import { seeThrough, updateSeeThrough } from "./see-through.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
@@ -436,6 +437,7 @@ function prepareTown(fbx) {
     placeCapyWalk();
     placeOwl();
     mergeTown(fbx);
+    seeThrough(lobbyRoot); // the town, even while you're in another scene
     for (const o of townDrawn) if (o.material !== waterMaterial) snow.coverMaterial(o.material); // white where it faces up, at Christmas
     dressTownForChristmas(fbx);
     markLampShadowsStale(); // the town, the lamps and everything around them just took their places
@@ -979,6 +981,8 @@ const benchBoxes = [];
 // ends, the same iron as the lamp posts.
 const woodLight = new THREE.MeshLambertMaterial({ color: "#b07a45", flatShading: true });
 const woodDark = new THREE.MeshLambertMaterial({ color: "#8a5a34", flatShading: true });
+const benchIron = ironMaterial.clone();
+for (const m of [woodLight, woodDark, benchIron]) m.userData.noSeeThrough = true;
 // a bench's meshes, facing that way (also lent to the lake)
 function buildBench(face) {
   const g = new THREE.Group();
@@ -992,10 +996,10 @@ function buildBench(face) {
   // local front is +z. Iron ends: front leg, back leg rising into the backrest,
   // rail under the seat, armrest on top
   for (const sx of [-2.15, 2.15]) {
-    part(ironMaterial, 0.22, 1.45, 0.22, sx, 0.72, 0.55);
-    part(ironMaterial, 0.22, 2.75, 0.22, sx, 1.37, -0.68, -0.08);
-    part(ironMaterial, 0.2, 0.18, 1.45, sx, 1.33, -0.05);
-    part(ironMaterial, 0.26, 0.16, 1.2, sx, 2.15, 0.05);
+    part(benchIron, 0.22, 1.45, 0.22, sx, 0.72, 0.55);
+    part(benchIron, 0.22, 2.75, 0.22, sx, 1.37, -0.68, -0.08);
+    part(benchIron, 0.2, 0.18, 1.45, sx, 1.33, -0.05);
+    part(benchIron, 0.26, 0.16, 1.2, sx, 2.15, 0.05);
   }
   // seat: three slats with gaps, alternating tones (top at ~1.6, where a sitter's hips go)
   [0.5, 0, -0.5].forEach((sz, i) =>
@@ -1729,6 +1733,7 @@ function prepareWet() {
       return swapped.get(m);
     };
     o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+    seeThrough(o);
   }
   applyWet();
 }
@@ -3247,6 +3252,7 @@ function useFeetDepth(mesh, feet = new THREE.Vector3(), order = 10) {
   mesh.renderOrder = order;
   mesh.material.depthTest = true;
   mesh.material.depthWrite = true;
+  mesh.material.userData.noSeeThrough = true;
   const before = mesh.material.onBeforeCompile; // a trainer's lamp light (litAround)
   mesh.material.onBeforeCompile = (shader, renderer) => {
     before.call(mesh.material, shader, renderer);
@@ -5603,6 +5609,7 @@ function useWorld(id) {
     // built once the town is loaded: it borrows the town's pieces
     if (!lake && lobbyWorld) {
       lake = createLake(lakeKit());
+      seeThrough(lake.group); // built after the town, so it gets the circle now
       applyLook(currentLook);
     }
     lobbyRoot.removeFromParent();
@@ -6059,6 +6066,8 @@ function loop() {
   const movers = [...others.values()].filter((o) => !isRideSeat(o.seat)).map((o) => o.mesh);
   updateShadowLamps(sprite.position, dt); // which lamps cast a shadow: the nearest ones
   updateLampShadows([...(riding ? [] : [sprite]), ...(sceneId === HOME ? [capy.mesh, lucario.mesh] : []), ...movers]); // not the cats or the owls (outOfLampShadows)
+  camera.updateMatrixWorld();
+  updateSeeThrough(camera, renderer, { x: sprite.position.x, y: pos.y, z: sprite.position.z });
   renderer.render(scene, camera);
   updateNameTags();
   updateBubbles();
