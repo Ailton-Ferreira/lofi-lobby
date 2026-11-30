@@ -209,6 +209,7 @@ import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQ
 import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
+import { NEWS_FRESH_MS, NOTICES, mergedPulls, newNotice, webhookSigned } from "./news.js";
 
 const DIRS = ["down", "up", "left", "right"];
 const cleanText = (s, max) =>
@@ -710,6 +711,8 @@ export class Room {
     if (path === "/api/stats") return this.stats(req);
     if (path.startsWith("/api/notes")) return this.notes(req);
     if (path === "/api/leave") return this.leaveByBeacon(req);
+    if (path === "/api/news") return this.news();
+    if (path === "/api/github") return this.githubHook(req);
     if (path === "/internal/archive") { await this.archive(); return new Response("ok"); }
     if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
     const active = this.openSockets();
@@ -1070,6 +1073,9 @@ export class Room {
     } else if (m.t === "mod") {
       if (!(await this.isAdmin(ws, p, m.password))) return;
       await this.moderate(ws, m.action, cleanText(m.id, 16));
+    } else if (m.t === "notice" || m.t === "notice-del") {
+      if (!(await this.isAdmin(ws, p, m.password))) return;
+      await this.noticeMessage(m);
     } else if (m.t === "radio") {
       if (!(await this.isAdmin(ws, p, m.password))) return;
       const command = { idx: Math.max(0, Math.min(999, m.idx | 0)), at: Date.now() };
@@ -1246,11 +1252,13 @@ export class Room {
     if (!GH_REPO.test(repo)) return;
     this.ghTriedAt = Date.now();
     const counts = {};
+    const all = []; // for the news board: its merged pull requests, newest first
     for (let page = 1; page <= GH_PAGES; page++) {
       const res = await fetch(`${GH_API}/repos/${repo}/pulls?state=closed&per_page=100&page=${page}`, { headers });
       if (!res.ok) return;
       const list = await res.json();
       if (!Array.isArray(list)) return;
+      all.push(...list);
       for (const pr of list) {
         const login = typeof pr?.user?.login === "string" ? pr.user.login.toLowerCase() : "";
         if (pr?.merged_at && GH_LOGIN.test(login)) counts[login] = (counts[login] || 0) + 1;
@@ -1258,6 +1266,10 @@ export class Room {
       if (list.length < 100) break;
     }
     await this.state.storage.put("contributors", { counts, at: Date.now(), v: this.env.VERSION?.id || "" });
+    const prs = mergedPulls(all);
+    const before = (await this.state.storage.get("news-prs"))?.prs?.[0]?.n;
+    await this.state.storage.put("news-prs", { prs, at: Date.now(), v: this.env.VERSION?.id || "" });
+    if (prs[0] && prs[0].n !== before) this.broadcast({ t: "news" }); // a pull request was merged: open boards read again
     // players already in the room get their new count
     for (const ws of this.openSockets()) {
       const p = ws.deserializeAttachment();
@@ -1266,6 +1278,46 @@ export class Room {
       ws.serializeAttachment(p);
       this.broadcast({ t: "contrib", id: p.id, prs: p.prs }, null, roomOf(p));
     }
+  }
+
+  // ---- news board (worker/news.js, ADR 022) ----
+  // What is new (the merged pull requests) and the admins' announcements. The list is read from GitHub
+  // with the contributor counts, again when it is older than NEWS_FRESH_MS and someone asks for it
+  // (answered at once with what is stored), or right away when GitHub tells us a pull request was merged.
+  async news() {
+    const [saved, notices] = await Promise.all([this.state.storage.get("news-prs"), this.state.storage.get("notices")]);
+    const stale = !saved || Date.now() - saved.at > NEWS_FRESH_MS || (saved.v || "") !== (this.env.VERSION?.id || "");
+    if (stale && Date.now() - this.ghTriedAt > GH_RETRY_MS) this.state.waitUntil(this.readContributors().catch(() => {}));
+    const repo = GH_REPO.test(this.env.GITHUB_REPO || "") ? this.env.GITHUB_REPO : "";
+    return Response.json({ repo, prs: saved?.prs || [], notices: notices || [] }, { headers: { "Cache-Control": "no-store" } });
+  }
+  // GitHub's webhook for the repository (optional: GITHUB_WEBHOOK_SECRET). Only a signed "merged" reads again.
+  async githubHook(req) {
+    if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+    const secret = this.env.GITHUB_WEBHOOK_SECRET || "";
+    if (!secret) return new Response("not set up", { status: 404 });
+    const body = await req.text();
+    if (body.length > 2_000_000 || !(await webhookSigned(secret, body, req.headers.get("X-Hub-Signature-256")))) return new Response("bad signature", { status: 401 });
+    let event = null;
+    try { event = JSON.parse(body); } catch { return new Response("bad body", { status: 400 }); }
+    if (req.headers.get("X-GitHub-Event") === "pull_request" && event?.action === "closed" && event?.pull_request?.merged)
+      this.state.waitUntil(this.readContributors().catch(() => {}));
+    return new Response(null, { status: 204 });
+  }
+  // an admin's announcement (m.text), or taking one down (m.id); everyone's board reads again
+  async noticeMessage(m) {
+    const notices = (await this.state.storage.get("notices")) || [];
+    let next = notices;
+    if (m.t === "notice") {
+      const notice = newNotice(m.text, Date.now());
+      if (!notice) return;
+      next = [notice, ...notices].slice(0, NOTICES);
+    } else {
+      next = notices.filter((n) => n.id !== cleanText(m.id, 24));
+      if (next.length === notices.length) return;
+    }
+    await this.state.storage.put("notices", next);
+    this.broadcast({ t: "news", notice: m.t === "notice" ? next[0] : null });
   }
 
   // a refused name becomes a random trainer name, and the player is told so it shows the same
@@ -1611,6 +1663,12 @@ export default {
       if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
       return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
     }
+    // the news board: anyone reads it; GitHub's webhook is checked by its signature, not its origin
+    if (url.pathname === "/api/news") {
+      if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+      return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
+    }
+    if (url.pathname === "/api/github") return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
     // pagehide beacon: immediate cleanup when closing the tab or browser
     if (url.pathname === "/api/leave") {
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });

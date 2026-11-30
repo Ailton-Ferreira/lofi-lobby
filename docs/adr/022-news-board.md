@@ -1,0 +1,33 @@
+# ADR 022: News board from merged pull requests and admin announcements
+
+|              |                 |
+| ------------ | --------------- |
+| **Status**   | Accepted        |
+| **Date**     | 2026-11-30      |
+| **Deciders** | Yudi Ganeko     |
+
+## Context
+
+The game changes almost every day, and every change is a pull request someone made. Players had no way to see what is new or who made it, and the admin had no way to tell everyone something (maintenance, an event) except typing in the chat, which scrolls away.
+
+## Decision
+
+- **One board, two lists.** A newspaper button in the top card (or **B**) opens `#news` (`src/news.js`): the admins' **announcements** first, then **new in the game**, one row per merged pull request with its title, a link to it, and its author's avatar and GitHub profile.
+- **The pull requests come from the read we already do.** The room reads the repository's closed pull requests for the contributor counts (`readContributors` in `worker/index.js`). The same pages now also give the news: the merged ones, newest first, the last 40 (`mergedPulls` in `worker/news.js`), kept in the room's storage (`news-prs`). Titles lose their conventional-commit prefix (`feat(ui): `).
+- **Fresh without hammering GitHub.** `GET /api/news` answers at once from storage and, when the list is older than 10 minutes (or from another deploy), reads GitHub again in the background, at most once per 10 minutes (the same retry gate as the counts). When the newest merged pull request changes, the room sends `{ t: "news" }` and open boards read again.
+- **Right away, when set up.** With the optional Worker secret `GITHUB_WEBHOOK_SECRET` and a repository webhook for pull requests to `/api/github`, a merge is read at once. The body is accepted only with GitHub's `X-Hub-Signature-256` HMAC (checked by `crypto.subtle.verify`, constant time); without the secret the route answers 404.
+- **Announcements are admin only.** `notice` and `notice-del` over the WebSocket carry the admin password and go through the same check and lockout as the other admin commands. The text is one line, at most 280 characters, with control and invisible characters removed; the last 10 are kept (`notices`). A new one shows to everyone online as a card at the top, and the board's dot marks what you haven't seen (`news-seen` in `localStorage`).
+
+## Alternatives considered
+
+| Alternative | Why not |
+| --- | --- |
+| A webhook only | Needs setup on GitHub; a missed delivery would leave the board behind. Polling is the base, the webhook only makes it faster. |
+| A `CHANGELOG.md` read by the client | Written by hand, in English prose, and not who made each change. |
+| Announcements as pinned wall notes | The wall is the players'; mixing the admin's notices into it hides them among the notes. |
+
+## Consequences
+
+- Every merged pull request shows up without anyone writing it: the title is what players read, so titles should be written for them.
+- Avatars load from `github.com/<login>.png` in the player's browser (no referrer).
+- The admin types the announcement in the board itself; the server never trusts the client's claim to be admin.

@@ -28,6 +28,8 @@ The client is public, so the server trusts nothing it sends.
 
 A word list never catches everything; kick and ban cover the rest.
 
+- **News board** ([`worker/news.js`](worker/news.js), [ADR 022](docs/adr/022-news-board.md)): `GET /api/news` is public and read-only; it answers from the room's storage, and a read from GitHub is started at most once per 10 minutes, however many ask. Pull request titles and logins from GitHub are cleaned (control and invisible characters, length, logins checked against GitHub's pattern) and drawn with `textContent`; links are built from the login and the number, never taken from GitHub's response. **Announcements** are posted and taken down only over the WebSocket with the admin password (same check and lockout as the other admin commands), one line of at most 280 characters, the last 10 kept. `POST /api/github` takes a GitHub webhook only when `GITHUB_WEBHOOK_SECRET` is set and the body's `X-Hub-Signature-256` HMAC matches (checked in constant time); all it can do is start a read from GitHub.
+
 ## Reporting a vulnerability
 
 Please use [GitHub private vulnerability reporting](https://github.com/YudiG12/lofi-lobby/security/advisories/new) instead of a public issue.

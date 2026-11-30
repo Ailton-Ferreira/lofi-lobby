@@ -8,6 +8,7 @@ import { createRps } from "./rps.js";
 import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
 import { createQualityPanel } from "./quality-ui.js";
 import { createBoard, setupWall } from "./board.js";
+import { setupNews } from "./news.js";
 import { createStones } from "./stones.js";
 import { createEmotes, createEmotePicker } from "./emotes.js";
 import { EMOTE_EVERY_MS, emoteIndex } from "./emote-list.js";
@@ -4422,6 +4423,7 @@ function connect() {
       try { localStorage.removeItem("github-session"); } catch {}
       social.sessionEnded();
     }
+    else if (m.t === "news") news.changed(m.notice);
     else if (m.t === "admin-ok") {
       // the server accepted the password typed after /admin: keep it and reload to show the controls
       try { localStorage.setItem("admin-password", pendingPassword); } catch {}
@@ -5235,6 +5237,11 @@ const wall = setupWall({
   getSession: githubSession, // a logged-in writer's notes carry their account (the room checks the session)
   // a writer's name on the wall: their profile (an account's if they wrote it logged in, else their name and look)
   openAuthor: ({ name, gender, n }) => social.openProfile(n, { name, gender }),
+});
+// the news board: announcements and what is new (each merged pull request)
+const news = setupNews({
+  adminPassword: () => { try { return localStorage.getItem("admin-password") || ""; } catch { return ""; } },
+  send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
 });
 // accounts, profiles, friends and private chat
 const social = setupSocial({
