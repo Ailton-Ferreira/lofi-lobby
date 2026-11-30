@@ -2,15 +2,23 @@ import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { connectRadioToServer, receiveCommand } from "./radio.js";
+import { setupSocial } from "./social.js";
 import { createBoard, setupWall } from "./board.js";
 import { createStones } from "./stones.js";
 import { addSitFrames, sitFramePos } from "./ground-sit.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
+import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
+import { createLake } from "./lake.js";
+import { cellAt as lakeCellAt } from "./lake-layout.js";
+import "./scenes.css";
 import { createOwl } from "./owl.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
+import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
+import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
 import { createCat, CATS, CAT_NEAR, CAT_SIT_MS, CAT_RIDE_MS, PHRASES as CAT_PHRASES, RIDE_PHRASES as CAT_RIDE_PHRASES } from "./cat.js";
 import { CAROUSEL, carouselSeat, createCarousel, inClearing, isCarouselSeat, onCarousel } from "./carousel.js";
 import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWheel } from "./ferris-wheel.js";
+import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
 import { createSnow, createHouseLights, createChristmasTree, createLampRibbons } from "./christmas.js";
 
 // ---- Asset config (change here to use other files) ----
@@ -56,6 +64,34 @@ window.trainerFrame = () => {
   if (!img?.width || !(img instanceof HTMLCanvasElement)) return null;
   return { img, ...framePos(CHARACTER.cfg, "down", 0) };
 };
+// Any trainer's front frame, as a canvas of its own: the profile shows a player the way the town does
+// (their trainer and cap colour). One per look, drawn once.
+const looks = new Map();
+function trainerLook(gender, cap) {
+  const g = gender === "female" ? "female" : "male";
+  const c = capOf(cap) ?? SHEET_CAP[g];
+  if (!looks.has(g + c)) {
+    looks.set(g + c, new Promise((done) => {
+      const cut = (sheet, cfg) => {
+        const f = framePos(cfg, "down", 0);
+        const cv = Object.assign(document.createElement("canvas"), { width: f.w, height: f.h });
+        cv.getContext("2d").drawImage(sheet, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+        done(cv);
+      };
+      const drawn = () => cut(generateOriginalTrainer(g, c), GRID); // no sheet: the trainer drawn in code
+      if (!sheetAvailable(g)) return drawn();
+      const img = new Image();
+      img.onload = () => {
+        const t = { image: img, dispose() {} }; // removeBackground works on a texture: this stands in for one
+        removeBackground(t, CROP[g], g, c);
+        cut(t.image, CROP[g]);
+      };
+      img.onerror = drawn;
+      img.src = SHEETS[g];
+    }));
+  }
+  return looks.get(g + c);
+}
 // The cap lives in the top rows of a frame; lower down the same tones are something else (the
 // female's white scarf, bag and skirt). Where it ends is looked for frame by frame, between these two
 // rows: the first row with the fewest cap pixels, which is the gap between the beanie and the scarf
@@ -191,6 +227,12 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#070a18");
 scene.fog = new THREE.Fog("#070a18", 50, 140);
+// Everything that belongs to the town only (the model, lamp posts, benches, board, candles,
+// capybara) lives in this group: leaving for another scene takes the whole group out of the
+// scene, so none of it is drawn, lit or shadowed there (see "Scenes" below).
+const lobbyRoot = new THREE.Group();
+lobbyRoot.name = "Lobby";
+scene.add(lobbyRoot);
 
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
 
@@ -317,7 +359,7 @@ function prepareTown(fbx) {
     fbx.position.y -= box2.min.y;
     townBox = new THREE.Box3().setFromObject(fbx);
     clearFairGround(fbx);
-    scene.add(fbx);
+    lobbyRoot.add(fbx);
     townMeshes = [];
     fbx.traverse((o) => o.isMesh && townMeshes.push(o));
     computePondBox();
@@ -332,6 +374,7 @@ function prepareTown(fbx) {
     candles.updateMatrixWorld(true);
     solidBoxes.push(new THREE.Box3().setFromObject(candles).expandByScalar(0.15)); // nobody steps on them: a very small gap around
     placeBenches();
+    ttt.place({ isOpen, isFree: (x, z, y) => isFree(x, z, y, true), groundHeight, inPond, benches, lampPosts, board, solidBoxes, benchBoxes });
     placeFireflies();
     board.position.y = groundHeight(board.position.x, board.position.z);
     placeCapybara();
@@ -342,6 +385,7 @@ function prepareTown(fbx) {
     dressTownForChristmas(fbx);
     markLampShadowsStale(); // the town, the lamps and everything around them just took their places
     buildCatNavGrid();
+    lobbyReady(fbx); // last: if you are in another scene it steps back out of the town
 }
 
 // ---- The fair: carousel and Ferris wheel ----
@@ -355,22 +399,28 @@ function clearFairGround(root) {
   root.traverse((o) => {
     if (!o.isMesh || !/tree/i.test(o.name)) return;
     new THREE.Box3().setFromObject(o).getCenter(at);
-    if (inClearing(at.x, at.z) || inWheelClearing(at.x, at.z)) pines.push(o);
+    if (inClearing(at.x, at.z) || inWheelClearing(at.x, at.z) || inCoasterClearing(at.x, at.z)) pines.push(o);
   });
   for (const o of pines) o.removeFromParent();
 }
 const carousel = createCarousel();
 const wheel = createFerrisWheel();
+const coaster = createCoaster();
 let fairPlaced = false;
 function placeFair() {
   carousel.root.position.y = groundHeight(CAROUSEL.x, CAROUSEL.z);
   wheel.root.position.y = groundHeight(WHEEL.x, WHEEL.z);
+  coaster.root.position.y = groundHeight((COASTER.station.x0 + COASTER.station.x1) / 2, COASTER.station.z0 - 1);
   for (const p of fairPosts) p.position.y = groundHeight(p.position.x, p.position.z);
-  if (!fairPlaced) scene.add(carousel.root, wheel.root);
+  if (!fairPlaced) lobbyRoot.add(carousel.root, wheel.root, coaster.root);
   fairPlaced = true;
 }
 // the seats on a ride: their spot comes from the clock, they need no message while it turns
-const isRideSeat = (id) => isCarouselSeat(id) || isWheelSeat(id);
+const isRideSeat = (id) => isCarouselSeat(id) || isWheelSeat(id) || isCoasterSeat(id);
+// on the roller coaster while it is out on the track: no getting off until it is back at the station
+const strappedIn = () => isCoasterSeat(mySeat) && coasterRiding(roomNow());
+// solid ground of the rides, for everything that walks (you, the others' placement searches, the cats)
+const onRide = (x, z, r) => onCarousel(x, z, r) || onWheel(x, z, r) || onCoaster(x, z, r);
 
 // ---- Drawing the town in few draw calls ----
 // The town comes as ~1,300 meshes sharing one or a few materials, and each one would be a draw call
@@ -421,7 +471,7 @@ function mergeTown(root) {
     mesh.receiveShadow = first.receiveShadow;
     mesh.renderOrder = first.renderOrder;
     mesh.matrixAutoUpdate = false; // the geometry is already in world space
-    scene.add(mesh);
+    lobbyRoot.add(mesh);
     townDrawn.push(mesh);
     for (const o of meshes) o.visible = false;
   }
@@ -699,7 +749,7 @@ function createLampPost(x, z) {
   g.add(glow);
   g.add(base, pole, arm, lantern, cap, light);
   g.position.set(x, 0, z);
-  scene.add(g);
+  lobbyRoot.add(g);
   return g;
 }
 // positions along the paths (tweak freely)
@@ -731,13 +781,14 @@ lampPosts.push(...fairPosts); // they light up at dusk like the others, and nobo
 const lampPostSolids = lampPosts.flatMap((p) => p.children.filter((c) => c.isMesh));
 // message wall: a cork board under the lamp light, in front of the lower-left house's window
 const BOARD_AT = [-7.5, 15];
-const board = createBoard(scene);
+const board = createBoard(lobbyRoot);
 board.position.set(BOARD_AT[0], 0, BOARD_AT[1]);
 
 // ---- Benches ----
 // Built in code (no new art), two seats each, facing the road. A seat is numbered
 // bench * 2 + side; that number is all the server stores (MAX_SEATS in worker/index.js).
 const SEATS_PER_BENCH = 2;
+const TABLE_SEATS = [TTT_SEAT_X, TTT_SEAT_O];
 const SEAT_GAP = 1.1; // seat center, sideways from the bench center
 // There is no sitting frame: a sitter is the whole standing frame raised so the
 // hips rest on the seat and the short legs hang in front of it.
@@ -751,7 +802,8 @@ const benchBoxes = [];
 // ends, the same iron as the lamp posts.
 const woodLight = new THREE.MeshLambertMaterial({ color: "#b07a45", flatShading: true });
 const woodDark = new THREE.MeshLambertMaterial({ color: "#8a5a34", flatShading: true });
-function createBench(x, y, z, face) {
+// a bench's meshes, facing that way (also lent to the lake)
+function buildBench(face) {
   const g = new THREE.Group();
   const part = (mat, w, h, d, px, py, pz, tilt = 0) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -775,9 +827,13 @@ function createBench(x, y, z, face) {
   // backrest: two slats leaning back a little
   part(woodDark, 4.5, 0.36, 0.14, 0, 2.0, -0.78, -0.08);
   part(woodLight, 4.5, 0.36, 0.14, 0, 2.55, -0.83, -0.08);
-  g.position.set(x, y, z);
   g.rotation.y = { down: 0, right: Math.PI / 2, up: Math.PI, left: -Math.PI / 2 }[face];
-  scene.add(g);
+  return g;
+}
+function createBench(x, y, z, face) {
+  const g = buildBench(face);
+  g.position.set(x, y, z);
+  lobbyRoot.add(g);
   g.updateMatrixWorld(true);
   benches.push({ x, y, z, face });
   const box = new THREE.Box3().setFromObject(g);
@@ -818,10 +874,14 @@ const BENCH_SPOTS = [
 ];
 // Where a seat is, and which way the sitter looks (null if that bench doesn't exist)
 function seatSpot(id) {
+  if (isTttSeat(id)) return sceneId === HOME ? ttt.seatSpot(id) : null;
+  if (isRideSeat(id) && sceneId !== HOME) return null; // the rides are the town's
   // a carousel horse: where it is right now, by the room's clock
   if (isCarouselSeat(id)) return fairPlaced ? carouselSeat(id - CAROUSEL.firstSeat, roomNow(), carousel.root.position.y) : null;
   // a Ferris wheel gondola: the same, up and down
   if (isWheelSeat(id)) return fairPlaced ? wheelSeat(id - WHEEL.firstSeat, roomNow(), wheel.root.position.y) : null;
+  // a seat in the roller coaster's sleigh: at the station, or wherever it is on the track
+  if (isCoasterSeat(id)) return fairPlaced ? coasterSeat(id - COASTER.firstSeat, roomNow(), coaster.root.position.y) : null;
   if (id >= benches.length * SEATS_PER_BENCH) return null;
   const b = benches[id >> 1];
   if (!b) return null;
@@ -1115,7 +1175,7 @@ benchGlow.position.y = 1.1;
 let candleLight = 0; // steady strength; the flicker plays around it each frame
 candles.add(benchGlow);
 candles.position.set(0, 0, 23.6);
-scene.add(candles);
+lobbyRoot.add(candles);
 const OVERCAST_SKY = new THREE.Color("#7d8794");
 const OVERCAST_LIGHT = new THREE.Color("#a3adbb");
 let rainAmount = 0; // 0 = dry, 1 = full rain (eased in the loop)
@@ -1578,8 +1638,10 @@ scene.add(fireflyMesh);
 let firefliesPlaced = false;
 // In a ring around the pond, on land, at about knee to head height.
 function placeFireflies() {
-  if (!pondBox) return;
-  const { min, max } = pondBox;
+  // the town's are around the pond; the lake's over its shore
+  const area = sceneId === HOME ? pondBox : lake?.fireflies;
+  if (!area) return;
+  const { min, max } = area;
   const m = FIREFLIES.margin;
   for (let i = 0, tries = 0; i < FIREFLIES.count && tries < 2000; tries++) {
     const x = min.x - m + Math.random() * (max.x - min.x + 2 * m);
@@ -1676,7 +1738,7 @@ function groundHeight(x, z) {
 // A point is "open" if the ground is flat within radius r (nothing tall nearby)
 function isOpen(x, z, r) {
   // a lamp post doesn't sit right next to a mailbox/sign/fence or in the pond
-  if (insideSolid(x, z, r + 1.5) || inPond(x, z) || onCarousel(x, z, r + 1.5) || onWheel(x, z, r + 1.5)) return false;
+  if (insideSolid(x, z, r + 1.5) || inPond(x, z) || onRide(x, z, r + 1.5)) return false;
   const y = groundHeight(x, z);
   for (let a = 0; a < 8; a++) {
     const ang = (a / 8) * Math.PI * 2;
@@ -1763,7 +1825,7 @@ function placeLampPost(p) {
 
 // ---- Owl (on the message wall's roof; flies to the two nearest lamp posts and back) ----
 const owl = createOwl();
-scene.add(owl.mesh);
+lobbyRoot.add(owl.mesh);
 // perches: the top of the wall's roof and the caps of the two lamp posts closest to the wall
 function placeOwl() {
   const b = board.position;
@@ -1777,7 +1839,7 @@ function placeOwl() {
 // ---- Capybara (middle of town; E feeds it) ----
 const capy = createCapybara();
 capy.mesh.position.set(6, 0, 4);
-scene.add(capy.mesh);
+lobbyRoot.add(capy.mesh);
 // the open spot nearest the middle, off the spawn point and clear of benches, posts and the board
 function placeCapybara() {
   for (let r = 0; r <= 14; r += 0.5)
@@ -1922,7 +1984,7 @@ function capyWasFed(m) {
 function makeCatEntry(cfg) {
   const sprite = createCat(cfg.palette);
   sprite.mesh.position.set(0, 0, 5);
-  scene.add(sprite.mesh);
+  lobbyRoot.add(sprite.mesh);
   return {
     ...cfg,
     sprite,
@@ -1982,7 +2044,7 @@ function buildCatNavGrid() {
     )
       return false;
     if (insideSolid(x, z, BODY_RADIUS * 0.9, BODY_RADIUS * 1.7)) return false;
-    if (onCarousel(x, z, BODY_RADIUS) || onWheel(x, z, BODY_RADIUS)) return false; // cats walk around the rides, not through them
+    if (onRide(x, z, BODY_RADIUS)) return false; // cats walk around the rides, not through them
     if (
       inPond(x, z) ||
       inPond(x - BODY_RADIUS, z) ||
@@ -2417,7 +2479,7 @@ function catWasFed(m) {
 
 function catRideUpdate(m) {
   const cat = cats.find((c) => c.id === m.id);
-  if (!cat) return;
+  if (!cat || sceneId !== HOME) return; // the cats are the town's: no head to hop on elsewhere
   const now = roomNow();
   if (!m.playerId || !(m.until > m.at) || m.until <= now) {
     if (cat.ride) startHopOff(cat, now);
@@ -2436,7 +2498,9 @@ function catRideUpdate(m) {
 const BODY_RADIUS = 0.9; // character "width"
 const MAX_STEP = 1.2; // height difference it can climb
 const POST_RADIUS = 1.1;
-function isFree(x, z, currentY) {
+function isFree(x, z, currentY, inTown = false) {
+  // other scenes are flat, with their own obstacles (no raycasts)
+  if (!inTown && sceneId !== HOME) return !!lake && !lake.blocked(x, z, BODY_RADIUS * 0.8);
   if (
     x < townBox.min.x ||
     x > townBox.max.x ||
@@ -2445,8 +2509,7 @@ function isFree(x, z, currentY) {
   )
     return false;
   if (insideSolid(x, z, BODY_RADIUS * 0.8, BODY_RADIUS * 1.6)) return false;
-  if (onCarousel(x, z, BODY_RADIUS * 0.5)) return false; // round, so not a box: you can walk all around it
-  if (onWheel(x, z, BODY_RADIUS * 0.5)) return false;
+  if (onRide(x, z, BODY_RADIUS * 0.5)) return false; // the carousel is round, so not a box: you can walk all around it
   // pond: straight box (with the body width), not following the irregular stones
   if (
     inPond(x - BODY_RADIUS, z) ||
@@ -2803,7 +2866,7 @@ function setFeet(feet, x, y, z) {
     if (occlusionRay.intersectBox(box, _hit)) margin = Math.min(margin, Math.max(0, feet.distanceTo(_hit) - 0.1));
   }
   // (the same for the candles on the grass, which are small and low)
-  for (const [thing, halfWidth] of [[board, 5], [candles, 1.6]]) {
+  for (const [thing, halfWidth] of sceneId === HOME ? [[board, 5], [candles, 1.6]] : lake ? [[lake.board, 5]] : []) {
     const behind = thing.position.z - z;
     if (behind > 0 && Math.abs(x - thing.position.x) < halfWidth)
       margin = Math.max(0, Math.min(margin, behind * _toCam.z - 0.3));
@@ -2832,9 +2895,15 @@ addEventListener("game:pause", (e) => {
   gamePaused = e.detail;
   if (gamePaused) Object.keys(keys).forEach((k) => (keys[k] = false));
 });
+// typing anywhere (the chat, a private chat's window, a name, the wall): the keys are letters, not steps
+const inTextField = (el = document.activeElement) => ["INPUT", "TEXTAREA"].includes(el?.tagName) || !!el?.isContentEditable;
 addEventListener("keydown", (e) => {
-  if (["msg", "name-input", "enter-name"].includes(document.activeElement?.id)) return; // typing: don't walk
+  if (inTextField()) return;
   keys[e.key.toLowerCase()] = true;
+});
+// a key held while a text field takes the focus would never be released for the game: let go of all
+addEventListener("focusin", (e) => {
+  if (inTextField(e.target)) Object.keys(keys).forEach((k) => (keys[k] = false));
 });
 addEventListener("keyup", (e) => (keys[e.key.toLowerCase()] = false));
 
@@ -2908,14 +2977,15 @@ function checkSavedPosition() {
       const x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r;
       if (free(x, z)) return void pos.set(x, pos.y, z);
     }
-  pos.set(0, 0, 0);
+  const { x, z } = SCENES[sceneId].spawn;
+  pos.set(x, 0, z);
 }
 let lastSaved = 0,
   lastSavedState = "";
 function savePosition(now) {
   if (mySeat >= 0 || now - lastSaved < 1000) return;
   lastSaved = now;
-  const state = JSON.stringify({ x: +pos.x.toFixed(2), z: +pos.z.toFixed(2), dir });
+  const state = JSON.stringify({ x: +pos.x.toFixed(2), z: +pos.z.toFixed(2), dir, scene: sceneId });
   if (state === lastSavedState) return;
   lastSavedState = state;
   try { localStorage.setItem("position", state); } catch {}
@@ -3060,7 +3130,7 @@ function createHeld(feet) {
 // and the coffee or the cigarette while standing still
 const COFFEE = 2;
 const ON_FOOT = [COFFEE, 4]; // what stays in your hand on your feet
-const heldDir = (item, seat, still, d) => (!item ? null : seat ? seat.dir : ON_FOOT.includes(item) && still ? d : null);
+const heldDir = (item, seat, still, d) => (!item || seat?.table ? null : seat ? seat.dir : ON_FOOT.includes(item) && still ? d : null);
 // put the item over its trainer, seen from direction d (or hide it: d is null)
 function showHeld(mesh, body, cfg, item, d) {
   mesh.visible = !!(item && d);
@@ -3093,9 +3163,10 @@ function nextHold() {
   const i = FOOT_CYCLE.indexOf(myHold);
   return i < 0 ? COFFEE : FOOT_CYCLE[(i + 1) % FOOT_CYCLE.length]; // a laptop or a book in hand gives way to the coffee
 }
-function updateHoldButton() {
+function updateHoldButton(seat) {
+  holdBtn.hidden = !!seat?.table;
+  if (holdBtn.hidden) return;
   const shown = mySeat >= 0 || ON_FOOT.includes(myHold) ? myHold : 0; // a laptop or a book waits for a bench
-  holdBtn.hidden = false;
   holdBtn.classList.toggle("on", shown > 0);
   holdBtn.setAttribute("aria-label", "hold " + HELD[nextHold()]);
   if (holdIcon !== shown) holdBtn.querySelector("svg").innerHTML = HELD_ICONS[(holdIcon = shown)];
@@ -3103,7 +3174,7 @@ function updateHoldButton() {
 let lastHold = 0;
 function cycleHold() {
   const now = performance.now();
-  if (gamePaused || now - lastHold < 350) return; // stays under the server's rate limit
+  if (gamePaused || isTttSeat(mySeat) || now - lastHold < 350) return; // stays under the server's rate limit
   lastHold = now;
   myHold = nextHold();
   try { localStorage.setItem("hold", myHold); } catch {}
@@ -3165,8 +3236,10 @@ function nearestFreeSeat() {
     if (d < bestD && !seatTaken(id)) (best = id), (bestD = d);
   };
   for (let id = 0; id < benches.length * SEATS_PER_BENCH; id++) consider(id);
+  for (const id of TABLE_SEATS) consider(id);
   for (let i = 0; i < CAROUSEL.seats; i++) consider(CAROUSEL.firstSeat + i);
   for (let i = 0; i < WHEEL.seats; i++) consider(WHEEL.firstSeat + i);
+  for (let i = 0; i < COASTER.seats; i++) consider(COASTER.firstSeat + i); // only while it is at the station (board)
   return best;
 }
 function sit(id) {
@@ -3174,6 +3247,7 @@ function sit(id) {
   if (!s) return;
   setGround(false);
   mySeat = id;
+  if (isCoasterSeat(id)) myRide = coasterCycle(roomNow()); // the ride you board: off when the next cycle begins
   const [ox, oz] = [pos.x, pos.z];
   pos.set(s.x, s.y, s.z);
   glideFrom(ox, oz);
@@ -3185,16 +3259,17 @@ function sit(id) {
 function standUp(notify = true, way = null) {
   if (isCarouselSeat(mySeat)) return getOffCarousel(notify);
   if (isWheelSeat(mySeat)) return getOffWheel(notify);
+  if (isCoasterSeat(mySeat)) return getOffCoaster(notify);
   const s = seatSpot(mySeat);
   const side = mySeat & 1 ? 1 : -1;
   mySeat = -1;
   if (s) {
     const [fx, fz] = FACING[s.dir];
     // walking toward the other seat (across the bench) gets you off its front instead
-    if (way && way[0] * fz * side - way[1] * fx * side > 0.7 * Math.hypot(way[0], way[1])) (way = null), (dir = s.dir);
-    const front = way ? Math.atan2(way[1], way[0]) : Math.atan2(fz, fx);
+    if (!s.table && way && way[0] * fz * side - way[1] * fx * side > 0.7 * Math.hypot(way[0], way[1])) (way = null), (dir = s.dir);
+    const front = way ? Math.atan2(way[1], way[0]) : s.table ? Math.atan2(1, 0) : Math.atan2(fz, fx);
     const ground = groundHeight(s.x, s.z);
-    search: for (let d = 2.4; d <= 7; d += 0.4)
+    search: for (let d = s.table && !way ? TABLE_STAND_DISTANCE : 2.4; d <= 7; d += 0.4)
       for (let i = 0; i < 16; i++) {
         // that way first, then alternating to each side, the opposite way last
         const a = front + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 8);
@@ -3233,6 +3308,34 @@ function getOffCarousel(notify) {
   }
   if (notify) sendSeat();
 }
+// Off the roller coaster's sleigh: onto the grass north of the station, by your seat, then further along
+let myRide = -1; // the coaster cycle you boarded in
+function getOffCoaster(notify) {
+  const s = seatSpot(mySeat);
+  mySeat = -1;
+  if (s) {
+    const z = COASTER.exitZ;
+    const S = COASTER.station;
+    const x0 = Math.max(S.x0, Math.min(S.x1, s.x));
+    search: for (let d = 0; d <= 8; d += 0.5)
+      for (const x of [x0 + d, x0 - d]) {
+        const ground = groundHeight(x, z);
+        if (isFree(x, z, ground)) {
+          const [ox, oz] = [pos.x, pos.z];
+          pos.set(x, ground, z);
+          glideFrom(ox, oz);
+          break search;
+        }
+      }
+  }
+  if (notify) sendSeat();
+}
+// The ride is over once its cycle is: everyone gets off at the station, so the next riders can board.
+// Checked every frame, and every second too, since a tab in the background draws no frames
+function leaveFinishedRide() {
+  if (isCoasterSeat(mySeat) && coasterCycle(roomNow()) > myRide) standUp();
+}
+setInterval(leaveFinishedRide, 1000);
 // Off a gondola: onto the grass in front of the wheel, below where it is (from up high too: the
 // glide brings you down), then further along
 function getOffWheel(notify) {
@@ -3240,7 +3343,7 @@ function getOffWheel(notify) {
   mySeat = -1;
   if (s) {
     const z = WHEEL.z + WHEEL.halfDepth + 1.4;
-    const x0 = Math.max(WHEEL.x - WHEEL.halfWidth, Math.min(WHEEL.x + WHEEL.halfWidth, s.x));
+    const x0 = Math.max(WHEEL.x - WHEEL.west, Math.min(WHEEL.x + WHEEL.east, s.x));
     search: for (let d = 0; d <= 6; d += 0.5)
       for (const x of [x0 + d, x0 - d]) {
         const ground = groundHeight(x, z);
@@ -3262,17 +3365,18 @@ const toggleSit = () => {
   const now = performance.now();
   if (gamePaused || now - lastToggle < SIT_COOLDOWN) return;
   lastToggle = now;
+  if (strappedIn()) return; // strapped in until the sleigh is back
   if (mySeat >= 0) return standUp();
   const id = nearestFreeSeat();
   if (id >= 0) sit(id);
 };
 addEventListener("keydown", (e) => {
+  if (wall.isOpen()) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
   const k = e.key.toLowerCase();
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && k === "q") cycleHold();
-  if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && k === "e") (mySeat >= 0 || (!nearBoard() && !nearCapy() && !nearCat())) && toggleSit();
   // a quick tap on a move key can end before the next frame: stand up right away
-  if (!typing && !gamePaused && mySeat >= 0 && MOVE_KEYS[k]) {
+  if (!typing && !gamePaused && mySeat >= 0 && !strappedIn() && MOVE_KEYS[k]) {
     dir = MOVE_KEYS[k];
     standUp(true, FACING[dir]);
   }
@@ -3290,7 +3394,8 @@ document.querySelector("#respawn").addEventListener("click", (e) => {
   clearTimeout(respawnTimer);
   btn.classList.remove("confirm");
   if (mySeat >= 0) standUp(); // free the seat first, or the room keeps you on the bench
-  pos.set(0, 0, 0);
+  const { x, z } = SCENES[sceneId].spawn;
+  pos.set(x, 0, z);
   lastSaved = 0;
   savePosition(performance.now());
   e.currentTarget.blur();
@@ -3300,7 +3405,12 @@ const clock = new THREE.Clock();
 // ---- Multiplayer ----
 // Other players use their configured sheets, with independent textures and crops.
 // Position comes over the WebSocket and is smoothed.
-const ROOM = "lobby"; // v1: one room only (the server refuses any other)
+// the scene you are in is also the room you are in (src/scenes.js); you come back where you left
+let sceneId = HOME;
+try {
+  const saved = JSON.parse(localStorage.getItem("position") || "null")?.scene;
+  if (isScene(saved)) sceneId = saved;
+} catch {}
 let NAME = "trainer";
 try {
   NAME =
@@ -3325,6 +3435,7 @@ function changeName(newName) {
   } catch {}
   if (MULTIPLAYER && ws?.readyState === 1)
     ws.send(JSON.stringify({ t: "name", name: NAME }));
+  if (MULTIPLAYER) wall.rename();
 }
 // the enter/pause screen has its own name field: fill it in and apply it on enter
 window.applyName = changeName;
@@ -3481,9 +3592,11 @@ function createOther(p) {
     fish: fishTarget(p.fish), // on joining: someone whose line is already out
     name: p.name,
     gender: g,
+    cap, // for the profile
     color: p.color,
     admin: !!p.admin,
     prs: p.prs | 0, // merged pull requests: the contributor badge
+    n: Number.isInteger(p.n) ? p.n : -1, // account number (-1: no account), for the profile
   };
   mesh.position.copy(o.target);
   others.set(p.id, o);
@@ -3527,7 +3640,7 @@ function connect() {
   clearTimeout(reconnectTimer);
   if (pageUnloading) return;
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const sock = new WebSocket(`${proto}://${location.host}/ws/${ROOM}`);
+  const sock = new WebSocket(`${proto}://${location.host}/ws/${sceneId}`);
   ws = sock;
   sock.onopen = () => {
     if (ws !== sock) return;
@@ -3553,29 +3666,39 @@ function connect() {
     const m = JSON.parse(ev.data);
     if (m.t === "you") {
       myId = m.id;
+      ttt.setOnline(true);
       if (Number.isFinite(m.now)) clockOffset = m.now - Date.now(); // the capybara walks by the room's clock
       applyChristmas(); // the room's date, not this device's
       myLeaveToken = m.token || "";
       // the room reconnected us to a newer deploy than the one this tab loaded with: reload to get
       // it, but not in the middle of something being written
       if (deployed && m.v && m.v !== deployed) {
-        const busy = () => wall.isOpen() || elInput.value || document.activeElement?.id === "name-input";
+        const busy = () => isTttSeat(mySeat) || wall.isOpen() || elInput.value || document.activeElement?.id === "name-input";
         const go = () => (busy() ? setTimeout(go, 2000) : location.reload());
         go();
       }
       deployed ||= m.v;
     }
-    else if (m.t === "state") m.players.forEach(createOther);
+    else if (m.t === "state") {
+      [...others.keys()].forEach(removeOther);
+      m.players.forEach(createOther);
+    }
     else if (m.t === "joined") createOther(m.player);
     else if (m.t === "left") removeOther(m.id);
-    else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs);
+    else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n);
+    else if (social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
+    else if (m.t === "acct") {
+      const o = others.get(m.id);
+      if (o) o.n = m.n;
+    }
     else if (m.t === "history") {
       // what was said before we arrived (also on reconnect, so start clean)
       elMsgs.replaceChildren();
-      m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs));
+      m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs, c.n));
       elMsgs.scrollTop = elMsgs.scrollHeight;
     }
     else if (m.t === "radio") receiveCommand(m.command);
+    else if (m.t === "ttt") ttt.setGame(m.game);
     else if (m.t === "note") wall.onNote(m.note, m.total);
     else if (m.t === "note-edit") wall.onNoteEdited(m.note);
     else if (m.t === "note-del") wall.onNoteDeleted(m.id, m.total);
@@ -3614,8 +3737,9 @@ function connect() {
       addToHistory("system", m.msg);
     }
     else if (m.t === "github-out") {
-      // the server no longer knows this session
+      // the server no longer knows this session: this browser has to log in again
       try { localStorage.removeItem("github-session"); } catch {}
+      social.sessionEnded();
     }
     else if (m.t === "admin-ok") {
       // the server accepted the password typed after /admin: keep it and reload to show the controls
@@ -3649,6 +3773,7 @@ function connect() {
           cap: m.cap,
           admin: o.admin,
           prs: o.prs,
+          n: o.n,
         };
         removeOther(m.id);
         createOther(p);
@@ -3689,6 +3814,7 @@ function connect() {
   };
   sock.onclose = () => {
     if (ws !== sock) return;
+    ttt.setOnline(false);
     clearInterval(pingTimer);
     pingTimer = 0;
     myLeaveToken = "";
@@ -3696,6 +3822,20 @@ function connect() {
     if (!kicked && !pageUnloading) reconnectTimer = setTimeout(connect, 2000); // reconnect
   };
 }
+const sendTtt = (action, rev, cell) => ws?.readyState === 1 && ws.send(JSON.stringify({ t: "ttt", action, rev, cell }));
+const ttt = createTicTacToe(lobbyRoot, {
+  woodLight, woodDark, ironMaterial, sitLift: SIT_LIFT, sideSeatForward: SIDE_SEAT_FORWARD,
+  sendMove: (cell, rev) => sendTtt("move", rev, cell),
+  sendRematch: (rev) => sendTtt("rematch", rev),
+  standUp: () => standUp(),
+  getPlayerInfo: (id) => {
+    const player = id === myId ? { name: NAME, color: COLOR } : others.get(id);
+    return player && { name: player.name, color: NAME_COLORS[player.color] };
+  },
+  getMyId: () => myId,
+  getMySeat: () => mySeat,
+  isOverlayBlocked: () => gamePaused || wall.isOpen(),
+});
 const MULTIPLAYER = true;
 if (MULTIPLAYER) {
   connect();
@@ -3844,16 +3984,17 @@ function showPrs(el, prs) {
   ball.style.backgroundPosition = `${(PR_TIERS.length - 1 - tier) * (100 / (PR_TIERS.length - 1))}% 0`;
   el.append(ball, prsText(prs));
 }
-function addToHistory(name, text, id, admin, color, prs = 0) {
+function addToHistory(name, text, id, admin, color, prs = 0, n = -1) {
   const d = document.createElement("div");
   d.className = admin ? "m admin" : "m";
   const s = document.createElement("small");
   s.textContent = name;
   if (prs > 0) showPrs(s.appendChild(Object.assign(document.createElement("span"), { className: "prs" })), prs);
   paintName(s, color);
-  if (IS_ADMIN && id && id !== myId && id !== "me") {
+  // a name opens that player's profile (the admin gets the kick and ban menu, with the profile in it)
+  if (id && name !== "system") {
     s.className = "mod";
-    s.addEventListener("click", (e) => openModMenu(e, id, name));
+    s.addEventListener("click", (e) => nameClicked(e, id, { name, color, prs, n }));
   }
   const t = document.createElement("span");
   if (name === "system") t.textContent = text; // textContent: no HTML from the chat
@@ -3894,7 +4035,17 @@ let IS_ADMIN = false;
 try { IS_ADMIN = !!localStorage.getItem("admin-password"); } catch {}
 const modMenu = Object.assign(document.createElement("div"), { id: "mod-menu", className: "glass", hidden: true });
 document.body.append(modMenu);
-function openModMenu(e, id, name) {
+// A click on a name: whose it is now (they may have logged in since that chat line), then the profile
+function nameClicked(e, id, seen) {
+  const mine = !id || id === myId || id === "me";
+  const o = mine ? null : others.get(id);
+  const who = mine
+    ? { ...seen, name: NAME, color: COLOR, gender: GENDER, cap: myCap(), n: social.myAccount(), online: true }
+    : { ...seen, ...(o && { name: o.name, color: o.color, gender: o.gender, cap: o.cap, n: o.n, online: true }) };
+  if (IS_ADMIN && !mine) return openModMenu(e, id, who.name, who);
+  social.openProfile(who.n ?? -1, who);
+}
+function openModMenu(e, id, name, who) {
   e.stopPropagation();
   let password = "";
   try { password = localStorage.getItem("admin-password") || ""; } catch {}
@@ -3904,6 +4055,11 @@ function openModMenu(e, id, name) {
   modMenu.replaceChildren(
     Object.assign(document.createElement("b"), { textContent: name }),
     Object.assign(document.createElement("small"), { className: "who", textContent: "…" }),
+    (() => {
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: "profile" });
+      b.addEventListener("click", () => ((modMenu.hidden = true), social.openProfile(who?.n ?? -1, who || { name })));
+      return b;
+    })(),
     ...["kick", "ban"].map((action) => {
       const b = Object.assign(document.createElement("button"), { type: "button", textContent: action });
       b.addEventListener("click", () => {
@@ -3916,7 +4072,7 @@ function openModMenu(e, id, name) {
     }),
   );
   modMenu.style.left = `${Math.min(e.clientX, innerWidth - 140)}px`;
-  modMenu.style.top = `${Math.min(e.clientY + 8, innerHeight - 110)}px`;
+  modMenu.style.top = `${Math.min(e.clientY + 8, innerHeight - 140)}px`;
   modMenu.hidden = false;
 }
 addEventListener("pointerdown", (e) => {
@@ -3942,10 +4098,9 @@ function nameTag(mesh, name, id, admin, color, prs = 0) {
       Object.assign(document.createElement("b"), { className: "contrib" }),
       Object.assign(document.createElement("span"), { className: "who" }),
     );
-    if (IS_ADMIN && id) {
-      el.classList.add("mod");
-      el.addEventListener("click", (e) => openModMenu(e, id, el.lastChild.textContent));
-    }
+    // a name opens that player's profile (yours too); the admin gets the kick and ban menu first
+    el.classList.add("mod");
+    el.addEventListener("click", (e) => nameClicked(e, id || myId, { name: el.lastChild.textContent, color: el.dataset.color }));
     document.body.append(el);
     nameTags.set(mesh, el);
   }
@@ -3969,16 +4124,46 @@ function updateNameTags() {
 }
 
 const _v = new THREE.Vector3();
-// "press E to sit" over the nearest free seat, while you're close enough to take it
+// "press E to sit" or "press E to play" over the nearest free seat
 const sitPrompt = document.querySelector("#sit-prompt");
+const sitPromptKey = sitPrompt.querySelector(".key").lastChild;
+const sitPromptTap = sitPrompt.querySelector(".tap");
 sitPrompt.addEventListener("click", (e) => {
   toggleSit();
   e.currentTarget.blur(); // give the keyboard back to the game
 });
+// Let Enter and Space activate the focused prompt instead of opening chat or pausing the lobby.
+sitPrompt.addEventListener("keydown", (e) => {
+  if (e.code === "Space" || e.key === "Enter") e.stopPropagation();
+});
+// The roller coaster's countdown over its station, for whoever is near it or riding: the seconds left
+// to board while the train waits, then the seconds until it is back
+const coasterSign = document.querySelector("#coaster-sign");
+const COASTER_SIGN_NEAR = 18;
+const COASTER_SIGN_AT = { x: (COASTER.station.x0 + COASTER.station.x1) / 2, z: COASTER.station.z1 };
+function updateCoasterSign() {
+  const near = Math.hypot(pos.x - COASTER_SIGN_AT.x, pos.z - COASTER_SIGN_AT.z) < COASTER_SIGN_NEAR || isCoasterSeat(mySeat);
+  const now = roomNow();
+  const board = coasterBoardLeft(now);
+  coasterSign.hidden = !fairPlaced || sceneId !== HOME || gamePaused || !near;
+  if (coasterSign.hidden) return;
+  const html = board ? `all aboard! leaves in <b>${board}s</b>` : `back at the station in <b>${coasterBackIn(now) || 1}s</b>`;
+  if (coasterSign.innerHTML !== html) coasterSign.innerHTML = html;
+  coasterSign.classList.toggle("go", !!board);
+  _v.set(COASTER_SIGN_AT.x, coaster.root.position.y + 7.4, COASTER_SIGN_AT.z).project(camera); // over the garland
+  coasterSign.hidden = _v.z > 1; // behind the camera
+  coasterSign.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  coasterSign.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 function updateSitPrompt(seat) {
-  const s = seat >= 0 && !gamePaused && !typing() && !nearBoard() && !nearCapy() && !nearCat() ? seatSpot(seat) : null;
+  const s = seat >= 0 && !gamePaused && !typing() ? seatSpot(seat) : null;
   sitPrompt.hidden = !s;
   if (!s) return;
+  const action = s.table ? "play" : "sit";
+  if (sitPromptKey.textContent !== ` to ${action}`) {
+    sitPromptKey.textContent = ` to ${action}`;
+    sitPromptTap.textContent = `tap to ${action}`;
+  }
   _v.set(s.x, s.y + 5.2, s.z).project(camera); // above a standing trainer's name tag
   sitPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   sitPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
@@ -4007,8 +4192,8 @@ function updateBubbles() {
   }
 }
 
-function receiveChat(id, name, text, admin, color, prs) {
-  addToHistory(name, text, id, admin, color, prs);
+function receiveChat(id, name, text, admin, color, prs, n) {
+  addToHistory(name, text, id, admin, color, prs, n);
   const owner = id === myId || id === "me" ? sprite : others.get(id)?.mesh;
   if (owner) showBubble(owner, text, owner !== sprite && mentionsMe(mentionParts(text)));
 }
@@ -4022,12 +4207,7 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   if (/^\/admin$/i.test(text)) return openAdminLogin();
   // contributors: /github proves your GitHub login, and the room shows your merged pull requests
   if (/^\/github$/i.test(text)) return startGithubLogin();
-  if (/^\/github (out|logout)$/i.test(text)) {
-    const session = githubSession();
-    try { localStorage.removeItem("github-session"); } catch {}
-    if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "github-out", session }));
-    return addToHistory("system", "github: logged out");
-  }
+  if (/^\/github (out|logout)$/i.test(text)) return githubLogout();
   if (/^\/logout$/i.test(text)) {
     try { localStorage.removeItem("admin-password"); } catch {}
     location.reload();
@@ -4045,13 +4225,14 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
     ws.send(JSON.stringify({ t: "mod", action: "unban", password }));
     return;
   }
+  if (social.sendChat(text)) return; // a private chat's tab is open: it goes to that friend only
   if (MULTIPLAYER && ws?.readyState === 1)
     ws.send(JSON.stringify({ t: "chat", text }));
   else receiveChat("me", NAME, text, false, COLOR); // offline: show only to me
 });
 // Enter opens the chat; Esc leaves it
 addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !typing()) {
+  if (e.key === "Enter" && !typing() && !document.activeElement?.closest?.("#ttt")) {
     e.preventDefault();
     elInput.focus();
   } else if (e.key === "Escape" && typing()) elInput.blur();
@@ -4085,6 +4266,12 @@ const githubLogin = document.querySelector("#github-login");
 let githubPoll = 0;
 function githubSession() {
   try { return localStorage.getItem("github-session") || ""; } catch { return ""; }
+}
+function githubLogout() {
+  const session = githubSession();
+  try { localStorage.removeItem("github-session"); } catch {}
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "github-out", session }));
+  addToHistory("system", "github: logged out");
 }
 function startGithubLogin() {
   if (!MULTIPLAYER || ws?.readyState !== 1) return addToHistory("system", "github login needs the room: you are offline");
@@ -4192,12 +4379,30 @@ elInput.addEventListener("keydown", (e) => {
 
 // ---- Message wall ----
 const wall = setupWall({ getName: () => NAME, getGender: () => GENDER, isAdmin: () => IS_ADMIN });
+// accounts, profiles, friends and private chat
+const social = setupSocial({
+  send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
+  paintName,
+  showPrs,
+  login: startGithubLogin,
+  logout: githubLogout,
+  say: (text) => addToHistory("system", text),
+  me: () => ({ name: NAME, color: COLOR, gender: GENDER, cap: myCap() }),
+  look: trainerLook,
+  elMsgs,
+  elInput,
+});
 // near the board: a prompt over it ("E" or tap to read)
 const wallPrompt = Object.assign(document.createElement("button"), { id: "wall-prompt", type: "button" });
 wallPrompt.innerHTML = MOBILE ? "tap to read the wall" : "<kbd>E</kbd> read the wall";
 wallPrompt.addEventListener("click", () => wall.show());
 document.body.append(wallPrompt);
-const nearBoard = () => Math.hypot(pos.x - board.position.x, pos.z - board.position.z - 1) < wall.NEAR;
+// the town's board, or the lake's (the same wall: notes are the town's, read from anywhere)
+const boardHere = () => (sceneId === HOME ? board : lake?.board);
+const nearBoard = () => {
+  const b = boardHere();
+  return !!b && Math.hypot(pos.x - b.position.x, pos.z - b.position.z - 1) < wall.NEAR;
+};
 addEventListener("keydown", (e) => {
   if (typing() || e.repeat || gamePaused || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
@@ -4234,12 +4439,13 @@ catPrompt.addEventListener("click", (e) => {
 });
 document.body.append(catPrompt);
 // Pick at most one closest animal in interaction range so prompts and E never collide.
-function closestAnimal() {
-  if (mySeat >= 0 || nearBoard()) return null;
+function closestAnimal(maxDistance = Infinity) {
+  // the capybara and the cats are the town's
+  if (sceneId !== HOME || mySeat >= 0 || nearBoard()) return null;
   let best = null;
-  let bestDist = Infinity;
+  let bestDist = maxDistance;
   const capyDist = Math.hypot(pos.x - capy.mesh.position.x, pos.z - capy.mesh.position.z);
-  if (capyDist < CAPY_NEAR) {
+  if (capyDist < CAPY_NEAR && capyDist < bestDist) {
     best = { kind: "capy" };
     bestDist = capyDist;
   }
@@ -4253,12 +4459,12 @@ function closestAnimal() {
   }
   return best;
 }
-const nearCapy = () => closestAnimal()?.kind === "capy";
 const nearCat = () => {
   const a = closestAnimal();
   return a?.kind === "cat" ? a.cat : null;
 };
 function updateCapy() {
+  if (sceneId !== HOME) return void capyPrompt.classList.remove("on");
   const t = roomNow();
   walkCapy(t);
   capy.update(t);
@@ -4285,19 +4491,48 @@ function pondDistance(x, z) {
     dz = Math.max(pondBox.min.z - z, 0, z - pondBox.max.z);
   return Math.hypot(dx, dz);
 }
-const nearPond = () => !gamePaused && pondDistance(pos.x, pos.z) < STONE_NEAR;
+// Water at (x, z)? The town asks its meshes; the lake reads its map (no raycast), and its pier is floor.
+const wetAt = (x, z) => (sceneId === HOME ? isWater(x, z) : !!lake && lakeCellAt(x, z) === "~");
+// The lake's shore is no box: how far the water is from (x, z) going that way, Infinity past `max`.
+function lakeWaterAhead(x, z, fx, fz, max) {
+  for (let d = 0.2; d <= max; d += 0.2) if (wetAt(x + fx * d, z + fz * d)) return d;
+  return Infinity;
+}
+// Which way the lake's water is from (x, z), within `max`: the way you face if it is there, else the closest of 16.
+function lakeWaterWay(x, z, max, face) {
+  let best = null;
+  const [fx, fz] = FACING[face] || [0, 0];
+  if (lakeWaterAhead(x, z, fx, fz, max) < Infinity) return { dx: fx, dz: fz };
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2,
+      dx = Math.cos(a),
+      dz = Math.sin(a),
+      d = lakeWaterAhead(x, z, dx, dz, max);
+    if (d < (best?.d ?? Infinity)) best = { dx, dz, d };
+  }
+  return best;
+}
+const nearPond = () =>
+  !gamePaused && (sceneId === HOME ? pondDistance(pos.x, pos.z) < STONE_NEAR : !!lake && !!lakeWaterWay(pos.x, pos.z, STONE_NEAR, dir));
 // Toward the middle of the pond: the first touch a little past the water's edge, then up to four
 // skips, each shorter, bending a little, while they stay on the water. The last touch is where it sinks.
 function planThrow(x, z) {
-  const c = pondBox.getCenter(new THREE.Vector3());
-  let dx = c.x - x,
-    dz = c.z - z;
-  const n = Math.hypot(dx, dz) || 1;
-  (dx /= n), (dz /= n);
+  let dx, dz;
+  if (sceneId === HOME) {
+    const c = pondBox.getCenter(new THREE.Vector3());
+    (dx = c.x - x), (dz = c.z - z);
+    const n = Math.hypot(dx, dz) || 1;
+    (dx /= n), (dz /= n);
+  } else {
+    // the lake has no middle to aim at: out over the water, the way you face or the closest way
+    const way = lakeWaterWay(x, z, STONE_NEAR, dir);
+    if (!way) return null;
+    ({ dx, dz } = way);
+  }
   let ex = NaN,
     ez = NaN;
   for (let d = 0.5; d < 40; d += 0.5)
-    if (isWater(x + dx * d, z + dz * d) && isWater(x + dx * (d + 2), z + dz * (d + 2))) {
+    if (wetAt(x + dx * d, z + dz * d) && wetAt(x + dx * (d + 2), z + dz * (d + 2))) {
       (ex = x + dx * (d + 2)), (ez = z + dz * (d + 2));
       break;
     }
@@ -4310,7 +4545,7 @@ function planThrow(x, z) {
     const [px, pz] = touches.at(-1);
     const nx = px + Math.cos(ang) * len,
       nz = pz + Math.sin(ang) * len;
-    if (!isWater(nx, nz)) break; // the next hop would land on the bank: it sinks where it is
+    if (!wetAt(nx, nz)) break; // the next hop would land on the bank: it sinks where it is
     touches.push([nx, nz]);
   }
   return { touches: touches.map(([a, b]) => [Math.round(a * 100) / 100, Math.round(b * 100) / 100]), dx, dz };
@@ -4358,12 +4593,177 @@ function updateWallPrompt() {
   const show = eNow === "wall";
   wallPrompt.classList.toggle("on", show);
   if (!show) return;
-  _v.set(board.position.x, board.position.y + 7.4, board.position.z).project(camera);
+  const b = boardHere();
+  _v.set(b.position.x, b.position.y + 7.4, b.position.z).project(camera);
   wallPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   wallPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
 
+// ---- Scenes ----
+// One scene is drawn at a time. The town (lobbyRoot) is loaded once and kept: leaving takes it out
+// of the scene, so it costs nothing to draw, and coming back is instant (no 5 MB model to fetch
+// again). The lake is built the first time you go there, and kept the same way. Each scene is
+// its own room on the server, so its chat and its players are its own.
+let lake = null;
+let townKit = null; // pieces of the town the lake reuses (its pine, its flower)
+let lobbyWorld = null; // the town's collision data, kept while you're elsewhere
+// the town finished loading (prepareTown): keep its collision data; if you're not there, step back out
+function lobbyReady(town) {
+  townKit = { pine: pieceOf(town, /TreePine/), rim: pieceOf(town, /pCube/) };
+  lobbyWorld = {
+    meshes: townMeshes,
+    box: townBox,
+    solids: [...solidBoxes],
+    water: [...waterMeshes],
+    edges: [...edgeMeshes],
+    pond: pondBox,
+    benches: [...benches],
+    benchBoxes: [...benchBoxes],
+  };
+  if (sceneId !== HOME) useWorld(sceneId);
+}
+// One of the town model's meshes, baked to world size with its foot at the origin, to be repeated
+// elsewhere (the lake's pines are the town's pines). null if the model has none (code-built town).
+function pieceOf(town, name) {
+  let mesh = null;
+  town.traverse((o) => {
+    if (!mesh && o.isMesh && name.test(o.name)) mesh = o;
+  });
+  if (!mesh) return null;
+  town.updateMatrixWorld(true);
+  const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+  geometry.computeBoundingBox();
+  const b = geometry.boundingBox;
+  geometry.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+  return { geometry, material: mesh.material };
+}
+// what the lake borrows from the town
+function lakeKit() {
+  return {
+    atlas,
+    water: waterMaterial,
+    pine: townKit?.pine,
+    rim: townKit?.rim,
+    board: (parent) => createBoard(parent),
+    bench: buildBench,
+    // a lamp post like the town's, lit and dimmed by day and night with the town's
+    lamp: (x, z) => {
+      const g = createLampPost(x, z);
+      g.children.forEach((c) => (c.isPointLight ? lampLights.push(c) : c.isSprite && lampGlows.push(c)));
+      g.children.forEach((c) => c.isPointLight && (c.shadow.autoUpdate = false));
+      return g;
+    },
+  };
+}
+// draw and collide with that scene only
+function useWorld(id) {
+  waterMeshes.clear();
+  edgeMeshes.clear();
+  solidBoxes.length = 0;
+  // the seats are the scene's: the same numbers (0..15) mean other benches in another room
+  benches.length = 0;
+  benchBoxes.length = 0;
+  if (id === HOME) {
+    lake?.group.removeFromParent();
+    scene.add(lobbyRoot);
+    const w = lobbyWorld;
+    townMeshes = w ? w.meshes : [];
+    if (w) townBox = w.box;
+    w?.solids.forEach((b) => solidBoxes.push(b));
+    w?.water.forEach((m) => waterMeshes.add(m));
+    w?.edges.forEach((m) => edgeMeshes.add(m));
+    pondBox = w ? w.pond : null;
+    w?.benches.forEach((b) => benches.push(b));
+    w?.benchBoxes.forEach((b) => benchBoxes.push(b));
+  } else {
+    // built once the town is loaded: it borrows the town's pieces
+    if (!lake && lobbyWorld) {
+      lake = createLake(lakeKit());
+      applyLook(currentLook);
+    }
+    lobbyRoot.removeFromParent();
+    pondBox = null;
+    if (lake) {
+      scene.add(lake.group);
+      townMeshes = [...lake.walk];
+      townBox = lake.box;
+      waterMeshes.add(lake.water); // the rain splashes on it
+      lake.seats.forEach((b) => benches.push(b));
+      lake.seatBoxes.forEach((b) => benchBoxes.push(b));
+    } else townMeshes = [];
+  }
+  markLampShadowsStale(); // what the lamps light is another scene's now
+  surfaceCache.clear(); // the rain's landing spots were the other scene's
+  firefliesPlaced = false;
+  placeFireflies();
+  document.querySelector("#place b").textContent = SCENES[id].name;
+}
+if (sceneId !== HOME) useWorld(sceneId);
+
+const travelFade = Object.assign(document.createElement("div"), { id: "travel-fade" });
+const portalHint = Object.assign(document.createElement("div"), { id: "portal-hint" });
+document.body.append(travelFade, portalHint);
+let travelling = false;
+function checkPortal() {
+  if (travelling || mySeat >= 0) return;
+  const p = portalAt(sceneId, pos.x, pos.z);
+  if (p) travel(p);
+}
+// dim the screen, leave this room, swap the scene, join the next room, and light it back up
+async function travel(portal) {
+  travelling = true;
+  travelFade.classList.add("on");
+  await new Promise((r) => setTimeout(r, 260));
+  const old = ws;
+  ws = null; // its close is ours: no reconnect, no "you left" handling
+  clearInterval(pingTimer);
+  pingTimer = 0;
+  myLeaveToken = "";
+  if (old && old.readyState <= 1) try { old.close(1000, "travel"); } catch {}
+  [...others.keys()].forEach(removeOther);
+  elMsgs.replaceChildren(); // the next room's chat is its own (it sends its history)
+  sceneId = portal.to;
+  useWorld(sceneId);
+  pos.set(portal.arrive.x, 0, portal.arrive.z);
+  pos.y = topHeight(pos.x, pos.z);
+  dir = portal.arrive.dir;
+  slide.x = slide.z = 0;
+  lastSaved = 0;
+  savePosition(performance.now());
+  updateCount();
+  if (MULTIPLAYER && !kicked) connect();
+  renderer.compile(scene, camera); // new lights and materials: compile now, behind the dark screen
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  travelFade.classList.remove("on");
+  travelling = false;
+}
+// near a portal, a hint over it says where it goes
+function updatePortalHint() {
+  let near = null;
+  if (!travelling && !gamePaused)
+    for (const p of SCENES[sceneId].portals) {
+      const b = p.box;
+      const cx = (b.minX + b.maxX) / 2,
+        cz = Math.max(b.minZ, Math.min(b.maxZ, pos.z));
+      if (Math.abs(pos.x - cx) < 9 && Math.abs(pos.z - cz) < 9) near = p;
+    }
+  portalHint.classList.toggle("on", !!near);
+  if (!near) return;
+  const b = near.box;
+  const up = b.maxZ < 0; // the town's portal is at the top, the lake's at the bottom
+  portalHint.textContent = `${up ? "↑" : "↓"} ${SCENES[near.to].name}`;
+  // over the way out: past your head going up, below your feet going down
+  _v.set((b.minX + b.maxX) / 2, up ? 4 : 0, up ? b.maxZ : b.minZ + 3).project(camera);
+  portalHint.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  portalHint.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
+
 function updateCats() {
+  // the cats are the town's: elsewhere they aren't drawn, fed or carried on a head
+  if (sceneId !== HOME) {
+    for (const cat of cats) cat.ridingMesh = cat.ridingFeet = null;
+    return void catPrompt.classList.remove("on");
+  }
   const t = roomNow();
   for (const cat of cats) {
     walkCat(cat, t);
@@ -4407,11 +4807,17 @@ function waterY(x, z) {
  * @returns {{x: number, z: number, d: number, face: string, seat: number} | null} d: distance to the pond's box
  */
 function fishSpot() {
-  if (!pondBox) return null;
+  if (sceneId === HOME ? !pondBox : !lake) return null;
   const s = mySeat >= 0 ? seatSpot(mySeat) : null;
   const x = s ? s.x : pos.x,
     z = s ? s.z : pos.z,
     face = s ? s.dir : dir;
+  if (sceneId !== HOME) {
+    // the lake: water straight ahead, close enough (the shore, or the pier's edge)
+    const [fx, fz] = FACING[face];
+    const d = lakeWaterAhead(x, z, fx, fz, FISH_NEAR);
+    return d < Infinity ? { x, z, d, face, seat: mySeat } : null;
+  }
   const { min, max } = pondBox;
   const cx = THREE.MathUtils.clamp(x, min.x, max.x),
     cz = THREE.MathUtils.clamp(z, min.z, max.z);
@@ -4426,9 +4832,17 @@ function castHere(minutes) {
   const s = fishSpot();
   if (!s) return;
   const [fx, fz] = FACING[s.face];
-  const { min, max } = pondBox;
-  const tx = THREE.MathUtils.clamp(s.x + fx * (s.d + 3.5), min.x + 1.5, max.x - 1.5),
+  let tx, tz;
+  if (sceneId === HOME) {
+    const { min, max } = pondBox;
+    tx = THREE.MathUtils.clamp(s.x + fx * (s.d + 3.5), min.x + 1.5, max.x - 1.5);
     tz = THREE.MathUtils.clamp(s.z + fz * (s.d + 3.5), min.z + 1.5, max.z - 1.5);
+  } else {
+    // a few steps out, or as far as the water goes that way
+    let out = s.d + 0.4;
+    for (let d = out; d <= s.d + 3.5 && wetAt(s.x + fx * d, s.z + fz * d); d += 0.2) out = d;
+    (tx = s.x + fx * out), (tz = s.z + fz * out);
+  }
   fishing.cast({ x: s.x, z: s.z, face: s.face, seat: s.seat, target: { x: tx, y: waterY(tx, tz) ?? pos.y, z: tz } }, minutes);
 }
 /** @param {number} id seat @returns {number} distance from you to that seat */
@@ -4440,7 +4854,7 @@ const seatDistance = (id) => {
 let eNow = null;
 /**
  * What E does right now: the line if it is out, standing up if seated, then the wall, the closest
- * animal (capybara or cat), and last the pond's edge or the free seat, whichever is closer.
+ * animal (unless a free table chair is closer), then the nearer of the pond's edge and the free seat.
  * Only that action's prompt shows.
  * @param {number} [seat] nearest free seat, if already known this frame
  * @returns {"fish" | "stand" | "wall" | "capy" | "cat" | "cast" | "sit" | null}
@@ -4451,7 +4865,7 @@ function eAction(seat = nearestFreeSeat()) {
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
   if (nearBoard()) return "wall";
-  const animal = closestAnimal();
+  const animal = closestAnimal(isTttSeat(seat) ? seatDistance(seat) : Infinity);
   if (animal) return animal.kind;
   const spot = fishSpot();
   if (spot && (seat < 0 || spot.d < seatDistance(seat))) return "cast";
@@ -4489,7 +4903,7 @@ let fishRestored = false;
 function updateFishing() {
   const now = Date.now();
   let s = fishing.spot();
-  if (!fishRestored && savedPosChecked && pondBox) {
+  if (!fishRestored && savedPosChecked && (sceneId === HOME ? pondBox : lake)) {
     fishRestored = true;
     if (s && s.seat >= 0 && seatSpot(s.seat)) sit(s.seat);
     else if (s && isFree(s.x, s.z, topHeight(s.x, s.z))) pos.set(s.x, topHeight(s.x, s.z), s.z), (dir = s.face);
@@ -4597,11 +5011,13 @@ function loop() {
     // facing follows the stronger axis
     dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "right" : "left") : dz > 0 ? "down" : "up";
   }
-  if (gamePaused || wall.isOpen()) {
+  if (gamePaused || wall.isOpen() || travelling) {
     dx = 0;
     dz = 0;
   }
   const run = keys.shift || stick.mag > 0.9;
+  leaveFinishedRide();
+  if (strappedIn()) (dx = 0), (dz = 0); // the move keys do nothing while the sleigh is out
   if (mySeat >= 0 && (dx || dz)) standUp(true, [dx, dz]); // any move key gets you up, off that way
   const riding = isRideSeat(mySeat);
   if (riding) {
@@ -4622,6 +5038,7 @@ function loop() {
     if (isFree(pos.x, nz, pos.y)) pos.z = nz;
     tAnim += dt * 8 * (speed / SPEED);
   } else tAnim = 0;
+  checkPortal();
   const currentStep = walking ? Math.floor(tAnim) % CHARACTER.steps : 0;
   const running = Boolean(walking && run);
   if (onGround && walking) setGround(false); // moving gets you up
@@ -4631,13 +5048,15 @@ function loop() {
   if (!riding) sendPosition(now, currentStep, running);
   const freeSeat = mySeat >= 0 ? -1 : nearestFreeSeat();
   eNow = eAction(freeSeat);
-  updateHoldButton();
+  const seat = mySeat >= 0 ? seatSpot(mySeat) : null;
+  updateHoldButton(seat);
   updateOthers(dt);
+  ttt.update(dt, dayAmount, waterUniforms.uTime.value);
 
   // smooth the height so it doesn't jitter on small terrain steps
   pos.y = THREE.MathUtils.lerp(
     pos.y,
-    mySeat >= 0 ? seatSpot(mySeat).y : topHeight(pos.x, pos.z),
+    seat?.y ?? topHeight(pos.x, pos.z),
     Math.min(1, dt * 12),
   );
   const k = Math.exp(-dt * 9);
@@ -4652,24 +5071,29 @@ function loop() {
   updateCapy();
   owl.update(performance.now(), pos);
   owl.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
+  if (sceneId !== HOME) lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1));
+  updatePortalHint();
   updateFishing();
   updateCats();
   updateOcclusion();
   // facing the camera, tilted only halfway (the shadow looks like a standing body)
   sprite.rotation.set(camera.rotation.x * 0.5, 0, 0);
-  showHeld(myHeld, sprite, CHARACTER.cfg, myHold, grounded ? null : heldDir(myHold, mySeat >= 0 ? seatSpot(mySeat) : null, !walking, dir));
+  showHeld(myHeld, sprite, CHARACTER.cfg, myHold, grounded ? null : heldDir(myHold, seat, !walking, dir));
 
   carousel.update(roomNow(), dayAmount);
   wheel.update(roomNow(), dayAmount);
+  coaster.update(roomNow(), dayAmount);
   // Riders cast no shadow and are no lamp's concern: the lamps by the pond reach the rides, and
   // someone going round would make them redraw their 6 shadow passes every frame, all night
   sprite.castShadow = !riding;
   const movers = [...others.values()].filter((o) => !isRideSeat(o.seat)).map((o) => o.mesh);
-  updateLampShadows([...(riding ? [] : [sprite]), capy.mesh, owl.mesh, ...cats.map((c) => c.mesh), ...movers]);
+  // (the town's animals move no shadow in another scene)
+  updateLampShadows([...(riding ? [] : [sprite]), ...(sceneId === HOME ? [capy.mesh, owl.mesh, ...cats.map((c) => c.mesh)] : []), ...movers]);
   renderer.render(scene, camera);
   updateNameTags();
   updateBubbles();
   updateSitPrompt(eNow === "sit" ? freeSeat : -1);
+  updateCoasterSign();
   updateWallPrompt();
   updateStonePrompt();
   requestAnimationFrame(loop);
