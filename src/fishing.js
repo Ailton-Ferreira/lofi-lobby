@@ -381,7 +381,7 @@ gl_Position.xy = (cell / uRes * 2.0 - 1.0) * gl_Position.w;`,
  * @param {(target: {x: number, y: number, z: number} | null) => void} [o.onChange] the line went out (where the bobber is) or came back in (null)
  * @param {() => {scene?: string, night?: boolean, raining?: boolean}} [o.context] current world context for picking a catch
  */
-export function createFishing({ scene, button, say, feetDepth, camera, shape, onChange, frozen, context = () => ({}) }) {
+export function createFishing({ scene, button, say, feetDepth, camera, shape, onChange, frozen, context = () => ({}), titlePrefix }) {
   let state = load("fishing", { phase: "idle" });
   if (state?.phase !== "out") state = { phase: "idle" };
   let confirmUntil = 0,
@@ -539,7 +539,8 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
       if (now - lastPlop >= PLOP_EVERY) (lastPlop = now), unlockAudio(), plop();
     }
     const left = p === "bite" ? state.end + PULL_WINDOW - now : state.end - now;
-    const title = p === "focus" ? `🎣 ${clock(left)} · ${baseTitle}` : p === "bite" ? `🐟 pull! · ${baseTitle}` : baseTitle;
+    const prefix = titlePrefix?.() || "";
+    const title = prefix + (p === "focus" ? `🎣 ${clock(left)} · ${baseTitle}` : p === "bite" ? `🐟 pull! · ${baseTitle}` : baseTitle);
     if (document.title !== title) document.title = title;
     const text = p === "focus" ? clock(left) : p === "bite" ? `pull! ${Math.ceil(left / 1000)}` : "";
     const confirming = p === "focus" && now < confirmUntil;
