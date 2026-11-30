@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **Reasons to stay at the Lago**:
+  - **A campfire on the shore**, south of the pier: a ring of stones, crossed firewood and a flame that flickers, with a warm light at night. A thick log behind it seats two (**E**, like the benches), facing the camera over the fire with the water at their backs.
+  - **Fish only the Lago has**: besides the lake trout, a **lake pike** (25+ minutes of focus) and a **glowfin** (at night). The pier is the best spot for all three.
+  - **Golden hour**: while the day turns to night or back (automatic cycle), the Lago's sky, sun and water warm to orange. Not behind rain clouds, and the town's dusk stays as it was.
 - **A writer's profile from the wall**: click the name on a note or a reply to open that player's profile. Notes written while logged in open their account's profile (number, medals, links); notes from guests, and older notes, show their name and trainer.
 - **Seven catches for the fishing pomodoro**: depending on focus length, day or night, rain and whether you are in town or at the Lago, you can reel in a pond perch, golden koi, moonfish, sunfish, rain catfish, lake trout or an old boot, with a local catch log in the minutes box.
 - **Global and local chat**: the chat panel has two tabs. **global**, open when you arrive, reaches everyone in every scene, so people at the Lago and in the town talk to each other; **local** is only for who is in your scene. A tab counts what you missed while it was closed, and bubbles over the head are still only for the people around you ([ADR 017](docs/adr/017-global-and-local-chat.md)).

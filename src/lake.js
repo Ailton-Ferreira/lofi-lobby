@@ -1,7 +1,7 @@
 // The Lago, built from the town's own pieces wherever it has them: its atlas tiles for the ground,
 // the dirt path's edges, the banks, the cliff and the pier; its pine trees, its animated water, its
 // lamp post, benches, notice board, and the stone rim around its pond. Only what the town doesn't
-// have is new (waterfalls and their river, round trees, cattails, picnic tables, the swing), drawn
+// have is new (waterfalls and their river, round trees, cattails, picnic tables, the swing, the campfire), drawn
 // in the same palette and pixel size, and as big as the town's benches.
 // Cheap to draw: the ground, banks, cliff and pier are one mesh; everything repeated is instanced.
 // Where everything goes: src/lake-layout.js.
@@ -418,6 +418,52 @@ export function createLake(kit) {
   group.add(swing);
   seatBoxes.push(boxOf(swing));
 
+  // ---- the campfire: a ring of stones, crossed firewood and a flame that flickers, and a thick log
+  // behind it to sit on (seat height, like the benches). Its warm light reaches the log and the
+  // people around it, at night most of all; it casts no shadow (no shadow map) ----
+  const cf = layout.campfire;
+  const ring = Array.from({ length: 9 }, (_, i) => {
+    const a = (i / 9) * Math.PI * 2;
+    return { x: cf.x + Math.cos(a) * 0.95, z: cf.z + Math.sin(a) * 0.95, rot: a };
+  });
+  instanced(keep(onTile(new THREE.DodecahedronGeometry(0.34, 0).scale(1, 0.7, 1), ATLAS.stone)), keep(new THREE.MeshLambertMaterial({ map: kit.atlas, flatShading: true })), ring,
+    (m, i, r) => place(m, i, r.x, 0.15, r.z, r.rot), false);
+  const barkMat = keep(new THREE.MeshLambertMaterial({ map: kit.atlas, flatShading: true }));
+  const firewood = keep(onTile(new THREE.CylinderGeometry(0.14, 0.14, 1.5, 6).rotateZ(Math.PI / 2), ATLAS.bark));
+  for (const rot of [0.5, -0.6, 1.6]) {
+    const w = new THREE.Mesh(firewood, barkMat);
+    w.position.set(cf.x, 0.2, cf.z);
+    w.rotation.y = rot;
+    group.add(w);
+  }
+  const flame = new THREE.Group();
+  flame.position.set(cf.x, 0.2, cf.z);
+  const flameOuter = new THREE.Mesh(keep(new THREE.ConeGeometry(0.55, 1.5, 6).translate(0, 0.75, 0)), keep(new THREE.MeshBasicMaterial({ color: "#ff7a1f" })));
+  const flameInner = new THREE.Mesh(keep(new THREE.ConeGeometry(0.3, 0.9, 6).translate(0, 0.45, 0)), keep(new THREE.MeshBasicMaterial({ color: "#ffd54a" })));
+  flameInner.position.z = 0.12; // a little in front, toward the camera
+  flame.add(flameOuter, flameInner);
+  group.add(flame);
+  const fireGlowCv = Object.assign(document.createElement("canvas"), { width: 64, height: 64 });
+  const gctx = fireGlowCv.getContext("2d");
+  const grad = gctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(255,170,70,0.75)");
+  grad.addColorStop(1, "rgba(255,120,40,0)");
+  gctx.fillStyle = grad;
+  gctx.fillRect(0, 0, 64, 64);
+  const fireGlow = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: keep(new THREE.CanvasTexture(fireGlowCv)), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })));
+  fireGlow.position.set(cf.x, 1.1, cf.z);
+  group.add(fireGlow);
+  const fireLight = new THREE.PointLight("#ff9a3c", 0, 16, 1.6);
+  fireLight.position.set(cf.x, 1.6, cf.z);
+  group.add(fireLight);
+  for (const l of cf.logs) {
+    const log = new THREE.Mesh(keep(onTile(new THREE.CylinderGeometry(0.75, 0.75, l.w, 8).rotateZ(Math.PI / 2), ATLAS.bark)), barkMat);
+    log.position.set(l.x, 0.75, l.z);
+    log.castShadow = log.receiveShadow = true;
+    group.add(log);
+    seatBoxes.push(boxOf(log));
+  }
+
   const blocked = createBlocker(layout);
   const box = new THREE.Box3(V(BOUNDS.minX, BED_Y, BOUNDS.minZ), V(BOUNDS.maxX, CLIFF_H, BOUNDS.maxZ));
   // fireflies over the shore and the water by the pier
@@ -436,6 +482,14 @@ export function createLake(kit) {
     // night: 0 by day, 1 at night; swingBusy: someone sits on it, so it holds still
     update(t, night, swingBusy, animate = true) {
       for (const m of glowing) m.emissiveIntensity = 0.55 - 0.4 * night;
+      // the fire: brighter at night, and it flickers (holds still with the ambient animations off)
+      const flicker = animate ? 1 + 0.12 * Math.sin(t * 13.1) + 0.07 * Math.sin(t * 7.3 + 1) : 1;
+      fireLight.intensity = (5 + 24 * night) * flicker;
+      flame.scale.set(1, flicker, 1);
+      flameInner.scale.y = animate ? 1 + 0.15 * Math.sin(t * 17 + 2) : 1;
+      const g = (2.4 + 1.6 * night) * flicker;
+      fireGlow.scale.set(g, g, 1);
+      fireGlow.material.opacity = 0.45 + 0.4 * night;
       if (!animate) {
         seat.rotation.x = 0;
         return;
