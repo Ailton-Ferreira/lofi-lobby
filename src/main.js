@@ -4318,6 +4318,34 @@ function updateCount() {
 let meAdmin = false; // the server confirmed this connection is the admin
 let myPrs = 0; // my merged pull requests, once the server knows my GitHub login (/github)
 let deployed = ""; // the deploy this tab first connected to
+// Is this tab running the build the site serves now? Right after a deploy the room is already the new
+// one while the site can, for a moment, still hand out the old page: a tab that reloads in that moment
+// loads the old game again, and nothing told it to reload a second time (it walked the old town, so
+// the others saw it standing in the new pond). So on every connection, and every few minutes, the tab
+// reads the site's page and compares the game file it names with the one it is running.
+const MY_BUILD = /\/assets\/index-[\w-]+\.js/.exec(import.meta.url)?.[0] || ""; // "" in dev: nothing to compare
+const BUILD_CHECK_MS = 5 * 60_000;
+let buildChecking = false;
+async function checkBuild() {
+  if (!MY_BUILD || buildChecking) return;
+  buildChecking = true;
+  try {
+    const page = await (await fetch("/?build=" + Date.now(), { cache: "no-store" })).text();
+    const now = /\/assets\/index-[\w-]+\.js/.exec(page)?.[0];
+    if (now && now !== MY_BUILD) {
+      // not in the middle of something being written, and not in a loop if the site still serves the old page
+      let last = 0;
+      try { last = Number(sessionStorage.getItem("build-reload")) || 0; } catch {}
+      const busy = () => isTttSeat(mySeat) || wall.isOpen() || elInput.value || document.activeElement?.id === "name-input";
+      if (Date.now() - last > 60_000 && !busy()) {
+        try { sessionStorage.setItem("build-reload", String(Date.now())); } catch {}
+        location.reload();
+      }
+    }
+  } catch {}
+  buildChecking = false;
+}
+setInterval(checkBuild, BUILD_CHECK_MS);
 let pendingPassword = ""; // typed after /admin, saved only if the server accepts it
 let kicked = false; // kicked or banned: stay out instead of reconnecting
 // one character per browser: every tab here sends the same random id, and the newest one takes over
@@ -4380,6 +4408,7 @@ function connect() {
         go();
       }
       deployed ||= m.v;
+      checkBuild(); // and this tab may itself be an old build (see checkBuild)
     }
     else if (m.t === "state") {
       [...others.keys()].forEach(removeOther);

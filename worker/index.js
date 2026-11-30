@@ -176,6 +176,11 @@ const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", 
 // their merged pull requests in GITHUB_REPO. GitHub's token is used once and never kept: the browser gets a
 // random session of the room's own, stored here only as a hash.
 const GH_WEB = "https://github.com";
+// The town's pond, for the room (src/town-pond.js): clearly in the water is water under the feet and a
+// step away on every side, so nobody at the shore is taken for it (a current tab stops 0.9 from it).
+const TOWN_POND = pondPlan(TOWN_GRID);
+const inTownPond = (x, z) => TOWN_POND.wet(x, z) && [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].every(([dx, dz]) => TOWN_POND.inside(x + dx, z + dz)); // inside: water or the island
+const POND_RELOAD_MS = 5 * 60_000;
 const GH_API = "https://api.github.com";
 const GH_HEADERS = { Accept: "application/json", "User-Agent": "lofi-lobby" };
 const GH_SESSION = /^[a-f0-9]{48}$/;
@@ -209,6 +214,7 @@ import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQ
 import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
+import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, mergedPulls, topContributors, webhookSigned } from "./news.js";
 
 const DIRS = ["down", "up", "left", "right"];
@@ -313,6 +319,7 @@ export class Room {
     this.tttQueue = Promise.resolve();
     this.ghBusy = new Set(); // player ids with a GitHub call in flight
     this.ghTriedAt = 0; // last read of the pull requests, good or bad
+    this.pondReloads = new Map(); // ip -> when a tab standing in the pond was last told to reload
     // accounts and sessions, in D1; the repository's owner is account 0
     this.accounts = new Accounts(env.DB, state.storage, String(env.GITHUB_REPO || "").split("/")[0].toLowerCase());
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -877,6 +884,20 @@ export class Room {
       return;
     }
 
+    // A player standing in the town's pond is a tab running an old build of the game, walking a town
+    // that is no longer there (a current one can't walk into the water). The one thing an old build
+    // reloads for is the answer to an admin login (see "hello" below; no admin right is given), so it
+    // gets that, comes back as the current game, and its saved spot is moved out of the water
+    // (checkSavedPosition in src/main.js). At most once per IP every few minutes, so a tab that keeps
+    // loading an old page doesn't reload in a loop.
+    const outOfThePond = () => {
+      if (room !== HOME || (p.seat ?? -1) >= 0 || !inTownPond(p.x, p.z)) return;
+      const last = this.pondReloads.get(p.ip) || 0;
+      if (Date.now() - last < POND_RELOAD_MS) return;
+      if (this.pondReloads.size > 500) this.pondReloads.clear();
+      this.pondReloads.set(p.ip, Date.now());
+      ws.send(JSON.stringify({ t: "admin-ok" }));
+    };
     if (m.t === "hello") {
       // A tab opened before the self-reload existed doesn't know `v`. The only thing that makes it
       // reload is the answer to an admin login, so it gets that once and comes back as a new tab.
@@ -898,6 +919,7 @@ export class Room {
       if (p.key) this.replaceOthers(ws, p.key);
       this.stat("join", p);
       say({ t: "joined", player: this.public(p) }, ws);
+      outOfThePond();
       await this.rememberName(p);
     } else if (m.t === "gender") {
       p.gender = gender(m.gender);
@@ -924,6 +946,7 @@ export class Room {
       ws.serializeAttachment(p);
       // run: the sender is running (others draw the run frames); not kept, the next pos says it again
       say({ t: "pos", id: p.id, x: p.x, z: p.z, dir: p.dir, step: p.step, ...(m.run && { run: 1 }) }, ws);
+      outOfThePond();
     } else if (m.t === "sit") {
       // one player per seat; -1 stands up. A taken seat is refused back to the sender only,
       // with the seat the room really has for them
