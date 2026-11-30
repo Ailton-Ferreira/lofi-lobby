@@ -1131,11 +1131,12 @@ const OVERCAST_SKY = new THREE.Color("#7d8794");
 const OVERCAST_LIGHT = new THREE.Color("#a3adbb");
 let rainAmount = 0; // 0 = dry, 1 = full rain (eased in the loop)
 let dayAmount = 0;
+let indoorLook = false;
 function applyLook(look) {
   const t = look.daylight;
   dayAmount = t;
   sun.position.copy(look.sunPos);
-  if (SCENES[sceneId]?.indoor) {
+  if (indoorLook) {
     scene.background.set("#120b08");
     scene.fog.color.copy(scene.background);
     scene.fog.near = 60;
@@ -4584,6 +4585,7 @@ function useWorld(id) {
       lake.seatBoxes.forEach((b) => benchBoxes.push(b));
     } else townMeshes = [];
   }
+  indoorLook = !!SCENES[id]?.indoor;
   applyLook(currentLook);
   markLampShadowsStale(); // what the lamps light is another scene's now
   surfaceCache.clear(); // the rain's landing spots were the other scene's
