@@ -613,6 +613,8 @@ export function setupSocial(game) {
       if (!game.send({ t: "dm", n: active, text })) game.say("you are offline: the message was not sent");
       return true;
     },
+    /** Whether the shared input currently targets the public room rather than a private chat. */
+    isRoomChat: () => active === "room",
     sessionEnded,
     /** @returns {number} my account number, or -1 */
     myAccount: () => (account ? account.n : -1),

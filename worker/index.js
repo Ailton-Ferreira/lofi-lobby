@@ -145,7 +145,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], sit: [20, 6], like: [30, 0.5], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
+const RATES = { pos: [30, 20], chat: [8, 1], sit: [20, 6], like: [30, 0.5], github: [4, 1 / 30], social: [20, 2], typing: [2, 0.4], "typing-stop": [10, 2], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -697,7 +697,7 @@ export class Room {
     const room = roomOf(p);
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
-    const type = m.t === "pos" ? "pos" : m.t === "chat" || m.t === "dm" ? "chat" : m.t === "sit" ? "sit" : m.t === "github-start" ? "github" : SOCIAL.includes(m.t) ? "social" : "other";
+    const type = m.t === "pos" ? "pos" : m.t === "chat" || m.t === "dm" ? "chat" : m.t === "sit" ? "sit" : m.t === "github-start" ? "github" : m.t === "typing" ? "typing" : m.t === "typing-stop" ? "typing-stop" : SOCIAL.includes(m.t) ? "social" : "other";
     // the seat the room really has for this player, tagged with the request it answers
     const seatReply = () => ws.send(JSON.stringify({ t: "seat", id: p.id, seat: p.seat ?? -1, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
     if (!this.allowed(p, type)) {
@@ -850,7 +850,25 @@ export class Room {
       const command = { idx: Math.max(0, Math.min(999, m.idx | 0)), at: Date.now() };
       await this.state.storage.put("radio", command);
       this.broadcast({ t: "radio", command });
+    } else if (m.t === "typing") {
+      const draft = typeof m.text === "string" ? m.text.trim() : "";
+      if (!draft || draft.startsWith("/")) return;
+      const spam = this.spamOf(p.ip, Date.now());
+      if (spam.mutedUntil > Date.now()) return;
+      p.typingAt = Date.now();
+      ws.serializeAttachment(p);
+      say({ t: "typing", id: p.id }, ws);
+    } else if (m.t === "typing-stop") {
+      if (!p.typingAt) return;
+      delete p.typingAt;
+      ws.serializeAttachment(p);
+      say({ t: "typing-stop", id: p.id }, ws);
     } else if (m.t === "chat") {
+      if (p.typingAt) {
+        delete p.typingAt;
+        ws.serializeAttachment(p);
+        say({ t: "typing-stop", id: p.id }, ws);
+      }
       const text = cleanChat(cleanText(m.text, 140), 140);
       if (text === null) return void ws.send(JSON.stringify({ t: "error", msg: "message blocked" }));
       if (!text) return;
