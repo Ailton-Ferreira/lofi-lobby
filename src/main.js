@@ -5318,12 +5318,12 @@ function interactLucario(action){
 const lucarioPrompt=Object.assign(document.createElement("div"),{id:"lucario-prompt"});
 Object.assign(lucarioPrompt.style,{position:"fixed",transform:"translate(-50%,-100%)",zIndex:"4",display:"none",gap:"6px",whiteSpace:"nowrap"});
 const makeLucarioAction=(key,label,action)=>{
-  const button=Object.assign(capyPrompt.cloneNode(false),{id:"",type:"button"});
+  const button=Object.assign(document.createElement("button"),{type:"button"}); // styled as the other prompts (src/board.css)
   button.innerHTML=MOBILE?label:`<kbd>${key}</kbd> ${label}`;
   button.addEventListener("click",e=>{interactLucario(action);e.currentTarget.blur();});
   return button;
 };
-lucarioPrompt.append(makeLucarioAction("E","fazer carinho","pet"),makeLucarioAction("R","sentir aura","aura"));
+lucarioPrompt.append(makeLucarioAction("E","pet Lucario","pet"),makeLucarioAction("R","feel its aura","aura"));
 document.body.append(lucarioPrompt);
 function updateLucario(){
   if(sceneId!==HOME){lucario.mesh.visible=false;lucarioGroundShadow.visible=false;lucarioPrompt.style.display="none";return;}
