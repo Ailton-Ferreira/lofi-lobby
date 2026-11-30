@@ -1,9 +1,11 @@
-// Room server: one Durable Object per room, everyone connected over WebSocket.
+// Room server: one Durable Object for the game, everyone connected over WebSocket. Each connection is in
+// one scene (/ws/<scene>) and sees that scene's players, chat and seats; the rest is shared.
 // Protocol (JSON):
 //   client -> server: { t: "hello", name, gender, color, cap, x, z, dir } | { t: "pos", x, z, dir, step, run }
 //                     { t: "chat", text } | { t: "name", name } | { t: "gender", gender, cap }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
-//                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, or -1 to stand; n numbers the request)
+//                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, or -1 to stand; n numbers the request)
+//                     { t: "ttt", action: "move", cell, rev } | { t: "ttt", action: "rematch", rev }
 //                     { t: "capy" }   (feed the capybara)
 //                     { t: "stone", pts: [[x, z], ...] }   (a stone skipped on the pond: where it touched the water, 1 to 6)
 //                     { t: "ground", on }   (sit on the ground, or get up)
@@ -29,13 +31,14 @@
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
 //                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
 //                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
+//                     { t: "ttt", game }
 //                     { t: "capy", at, until, lost, phrase }   (the capybara was fed: it sits from at to until, room clock;
 //                                                               lost = all its sitting before; phrase picks what it says.
 //                                                               Also sent on join, without phrase)
 //                     { t: "cat", id, at, until, lost, phrase }   (same clock-pause feeding state, per cat id)
 //                     { t: "cat-ride", id, playerId, at, until, phrase }   (the room picked a player for that cat to
 //                                                               sit on their head from at to until; playerId null ends it early.
-//                                                               Only the server starts rides. Also sent on join, without phrase)
+//                                                               Starts after feeding (65% chance) or on the heartbeat lottery; at most 1 cat per player. Also sent on join, without phrase)
 //                     { t: "owl", id, playerId, at, until }   (the room sent that owl to sit on a player's head from at to
 //                                                               until; playerId null ends it early. Only the server sends it,
 //                                                               also on join. Between visits the owls perch by the room clock)
@@ -70,6 +73,8 @@
 //   POST /api/notes { name, gender, text, color, key }  one per NOTE_EVERY_MS per IP, banned IPs refused,
 //                                                  same cleaning and word filter as names and chat, no links
 //   PATCH /api/notes/<id> { text, color, key }  the writer edits their note
+//   PATCH /api/notes/name { name, gender, key }  the writer changed their name: their notes take the new one
+//     ("owned:<owner hash>" lists the ids of each wall key's notes; built from a scan the first time)
 //   POST /api/notes/<id>/claim  the admin takes a note nobody owns (written before wall keys existed)
 //   DELETE /api/notes/<id>  the writer (X-Wall-Key header) or the admin (password in the Authorization header)
 // A note belongs to whoever holds its "wall key" (random, kept in the writer's browser; the note stores its hash).
@@ -86,13 +91,19 @@
 // (CF_ACCOUNT_ID and CF_API_TOKEN secrets) for public/stats.html.
 
 const MAX_PLAYERS = 100;
-// v1 has a single room; any other name is refused so nobody can spin up extra rooms (and extra cost)
-const ROOMS = ["lobby"];
+// Scenes (src/scenes.js) share this one object: a connection carries its scene ("room") and only sees
+// that scene's players, chat and seats. Accounts, friends, private chat, bans, limits per IP, the
+// wall and the radio are the same everywhere, which is why the scenes are not separate objects.
+const roomOf = (p) => (ROOMS.includes(p?.room) ? p.room : HOME); // a socket from before scenes has none: the town
+const historyKey = (room) => (room === HOME ? "chat" : "chat:" + room);
+const SCENE_SEATS = { lago: 14 }; // the swing, two benches and two picnic tables (src/lake-layout.js)
+const seatsIn = (room) => (room === HOME ? MAX_SEATS : SCENE_SEATS[room] | 0);
+const TOWN_ONLY = ["capy", "cat", "ttt"]; // the capybara, cats and tic-tac-toe table live in the town (stones and fishing: any water)
 const MAX_BYTES = 1024;
 const COORD_LIMIT = 500;
 const ADMIN_ATTEMPTS = 20; // per IP, then locked for ADMIN_LOCK_MS (the "other" rate limit already caps tries at ~1/s)
 const ADMIN_LOCK_MS = 60_000;
-const MAX_SEATS = 37; // bench seats 0..15 (bench * 2 + side), carousel horses 16..23, Ferris wheel gondolas 24..31, roller coaster 32..36; the client knows where each is
+const MAX_SEATS = TTT_SEAT_O + 1; // bench seats 0..15 (bench * 2 + side), carousel horses 16..23, Ferris wheel gondolas 24..31, roller coaster 32..36, tic-tac-toe chairs 37..38
 // The roller coaster runs in cycles by the room's clock (src/roller-coaster.js): it waits at the station
 // for BOARD_MS, then rides for RIDE_MS. Its seats can be taken only while it waits (plus a little for the trip).
 const COASTER_SEATS = [32, 37];
@@ -129,10 +140,13 @@ const CAPY_REST_MS = 3000;
 const CAT_IDS = ["black", "orange", "calico", "tuxedo", "siamese"];
 const CAT_SIT_MS = 6000;
 const CAT_REST_MS = 3000;
-// now and then (on the heartbeat alarm) a cat climbs onto a random online player's head
+// feeding has a 65% chance to climb onto the feeder's head after eating; the heartbeat lottery also picks idle cats
+// and staggers their jumps organically across the 60s heartbeat window
 const CAT_RIDE_MS = 18_000;
 const CAT_RIDE_EVERY_MS = 90_000;
 const CAT_RIDE_CHANCE = 0.65;
+const CAT_FEED_RIDE_CHANCE = 0.65;
+const CAT_RIDE_STAGGER_MS = 52_000;
 // owls: the same lottery, each waiting less since there are fewer of them than cats
 const OWL_IDS = ["brown", "snowy"];
 const OWL_VISIT_MS = 15_000;
@@ -143,9 +157,9 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], sit: [20, 6], like: [30, 0.5], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
+const RATES = { pos: [30, 20], chat: [8, 1], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], github: [4, 1 / 30], social: [20, 2], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
-const SOCIAL = ["profile", "friend", "friends", "dm-open", "dm-read", "chat-invite", "chat-accept"];
+const SOCIAL = ["profile", "friend", "friends", "bio", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
 // their merged pull requests in GITHUB_REPO. GitHub's token is used once and never kept: the browser gets a
 // random session of the room's own, stored here only as a hash.
@@ -174,7 +188,11 @@ function safeClose(ws, code = 1000, reason = "") {
 }
 
 import { badName, cleanChat, hasLink, normalize } from "./moderation.js";
+import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat, createGame, syncSeats, applyMove, requestRematch } from "./tictactoe.js";
+import { HOME, ROOMS, roomOfPath } from "./rooms.js";
+import { renamedNotes, wallName } from "./notes.js";
 import { installSocial } from "./social.js";
+import { Accounts, primaryEmail } from "./accounts.js";
 
 const DIRS = ["down", "up", "left", "right"];
 const cleanText = (s, max) =>
@@ -270,12 +288,15 @@ export class Room {
   constructor(state, env) {
     this.state = state;
     this.env = env;
-    this.buckets = new Map(); // "ip|type" or "ws-id|pos" -> { tokens, at } (in memory)
+    this.buckets = new Map(); // "ip|type" or "ws-id|type" -> { tokens, at } (in memory)
     this.noteEdits = new Map(); // ip -> time of the last note edit (in memory)
     this.spam = new Map(); // ip -> { strikes, mutedUntil, lastStrike, lastText, lastAt }
     this.leftSockets = new WeakSet();
+    this.tttQueue = Promise.resolve();
     this.ghBusy = new Set(); // player ids with a GitHub call in flight
     this.ghTriedAt = 0; // last read of the pull requests, good or bad
+    // accounts and sessions, in D1; the repository's owner is account 0
+    this.accounts = new Accounts(env.DB, state.storage, String(env.GITHUB_REPO || "").split("/")[0].toLowerCase());
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
@@ -378,8 +399,7 @@ export class Room {
       if (hasLink(raw)) return json({ error: "links are not allowed on the wall" }, 400);
       const text = cleanChat(raw, NOTE_MAX);
       if (text === null) return json({ error: "note blocked" }, 400);
-      let name = cleanText(m.name, 16) || "trainer";
-      if (badName(name) || /admin|moderador|moderator|staff/.test(normalize(name))) name = "trainer";
+      const name = wallName(m.name);
       const at = Date.now();
       const lastKey = "note-at:" + ip;
       const [ban, last, count] = await Promise.all([this.state.storage.get("ban:" + ip), this.state.storage.get(lastKey), this.noteCount()]);
@@ -390,8 +410,31 @@ export class Room {
       const note = { name, gender: gender(m.gender), text, at, color: NOTE_COLORS.includes(m.color) ? m.color : "cream", ...(owner && { owner }) };
       const id = `note:${String(at).padStart(15, "0")}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
       await this.state.storage.put({ [id]: note, [lastKey]: at, "note-count": count + 1 });
+      if (owner) await this.ownNote(owner, id, true);
       this.broadcast({ t: "note", note: shown(id, note), total: count + 1 });
       return json({ note: shown(id, note, owner), total: count + 1 });
+    }
+    // the writer changed their name: every note of their wall key is signed with the new one
+    if (req.method === "PATCH" && url.pathname === "/api/notes/name") {
+      const bytes = req.headers.get("Content-Length");
+      if (!bytes || !(Number(bytes) <= 1024)) return json({ error: "bad request" }, 413);
+      let m;
+      try { m = JSON.parse(await req.text()); } catch { return json({ error: "bad request" }, 400); }
+      const owner = await ownerOf(m?.key);
+      if (!owner) return json({ error: "bad request" }, 400);
+      const now = Date.now();
+      const wait = (this.noteEdits.get(ip) || 0) + NOTE_EDIT_EVERY_MS - now;
+      if (wait > 0) return json({ error: `wait ${Math.ceil(wait / 1000)} s to edit again` }, 429);
+      this.noteEdits.set(ip, now);
+      if ((await this.state.storage.get("ban:" + ip)) > now) return json({ error: "you are banned" }, 403);
+      const ids = await this.ownedNotes(owner);
+      if (!ids.length) return json({ renamed: 0 });
+      const notes = new Map();
+      for (let i = 0; i < ids.length; i += 128) for (const e of await this.state.storage.get(ids.slice(i, i + 128))) notes.set(...e);
+      const changed = [...renamedNotes(notes, owner, wallName(m.name), gender(m.gender))];
+      for (let i = 0; i < changed.length; i += 128) await this.state.storage.put(Object.fromEntries(changed.slice(i, i + 128)));
+      for (const [id, note] of changed) this.broadcast({ t: "note-edit", note: shown(id, note) });
+      return json({ renamed: changed.length });
     }
     // the writer edits their own note: same cleaning as a new one, and a short wait between edits
     if (req.method === "PATCH" && del) {
@@ -430,6 +473,7 @@ export class Room {
       if (!owner) return json({ error: "bad request" }, 400);
       if (note.owner) return json({ error: "this note already has an owner" }, 409);
       await this.state.storage.put(claim[1], { ...note, owner });
+      await this.ownNote(owner, claim[1], true);
       return json({ note: shown(claim[1], { ...note, owner }, owner) });
     }
     if (req.method === "DELETE" && del) {
@@ -444,6 +488,7 @@ export class Room {
       let total = await this.noteCount();
       if (await this.state.storage.delete(del[1])) await this.state.storage.put("note-count", (total = Math.max(0, total - 1)));
       await this.state.storage.delete(["likes:" + del[1], topKey(note?.likes | 0, del[1])]); // its likes go with it
+      if (note?.owner) await this.ownNote(note.owner, del[1], false);
       this.broadcast({ t: "note-del", id: del[1], total });
       return json({ ok: true });
     }
@@ -480,6 +525,23 @@ export class Room {
     return { page, next: cursor };
   }
   // how many notes the wall holds (kept beside them, so nobody has to list them all)
+  // the ids of one wall key's notes. Notes from before this list existed are found once, by reading the wall.
+  async ownedNotes(owner) {
+    const key = "owned:" + owner;
+    let ids = await this.state.storage.get(key);
+    if (!Array.isArray(ids)) {
+      ids = [];
+      for (const [id, note] of await this.state.storage.list({ prefix: "note:" })) if (note?.owner === owner) ids.push(id);
+      // only a key that has notes gets a list: a made-up key must not leave anything in the room's storage
+      if (ids.length) await this.state.storage.put(key, ids);
+    }
+    return ids;
+  }
+  async ownNote(owner, id, on) {
+    const ids = await this.ownedNotes(owner); // a first write also takes in the older notes
+    const next = on ? [...new Set([...ids, id])] : ids.filter((x) => x !== id);
+    if (next.length !== ids.length) await this.state.storage.put("owned:" + owner, next);
+  }
   async noteCount() {
     let n = await this.state.storage.get("note-count");
     if (n == null) await this.state.storage.put("note-count", (n = (await this.state.storage.list({ prefix: "note:" })).size));
@@ -554,8 +616,9 @@ export class Room {
     const active = this.openSockets();
     if (active.length >= MAX_PLAYERS) return new Response("room is full", { status: 503 });
     const ip = req.headers.get("CF-Connecting-IP") || "local";
-    const ban = await this.state.storage.get("ban:" + ip);
-    if (ban > Date.now()) return new Response("banned", { status: 403 });
+    // the scene this connection is in (the Worker sets the header from the path; anything else is the town)
+    const room = roomOf({ room: req.headers.get("X-Room") });
+    if ((await this.state.storage.get("ban:" + ip)) > Date.now()) return new Response("banned", { status: 403 });
     const sameIp = active.filter((w) => w.deserializeAttachment()?.ip === ip).length;
     if (sameIp >= MAX_PER_IP) return new Response("too many connections", { status: 429 });
 
@@ -566,41 +629,56 @@ export class Room {
     // hibernation: the DO can sleep with connections open; each player's
     // state lives on its own socket (serializeAttachment)
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ id, leaveToken, connectedAt, name: "trainer", gender: "male", color: "", x: 0, z: 0, dir: "down", step: 0, seat: -1, ip,
+    server.serializeAttachment({ id, leaveToken, connectedAt, name: "trainer", gender: "male", color: "", x: 0, z: 0, dir: "down", step: 0, seat: -1, ip, room,
       country: String(req.cf?.country || "").slice(0, 2), visitor: await visitorOf(ip) });
     await this.ensureHeartbeatAlarm();
     // v: the deploy that is running. A tab that reconnects and sees another one reloads itself.
     server.send(JSON.stringify({ t: "you", id, v: this.env.VERSION?.id || "", now: Date.now(), token: leaveToken }));
     const radio = await this.state.storage.get("radio");
     if (radio) server.send(JSON.stringify({ t: "radio", command: radio }));
-    const capy = await this.state.storage.get("capy");
+    // the capybara and the cats live in the town
+    const capy = room === HOME && (await this.state.storage.get("capy"));
     if (capy) server.send(JSON.stringify({ t: "capy", ...capy }));
-    const cats = await this.state.storage.get("cats");
+    const cats = room === HOME && (await this.state.storage.get("cats"));
     if (cats && typeof cats === "object") {
       for (const id of CAT_IDS) {
         if (cats[id]) server.send(JSON.stringify({ t: "cat", id, ...cats[id] }));
       }
     }
-    const visits = await this.state.storage.get("owl-visits");
+    const visits = room === HOME && await this.state.storage.get("owl-visits");
     if (visits && typeof visits === "object") {
       for (const id of OWL_IDS) {
         const v = visits[id];
         if (v?.playerId && v.until > Date.now()) server.send(JSON.stringify({ t: "owl", id, playerId: v.playerId, at: v.at, until: v.until }));
       }
     }
-    const rides = await this.state.storage.get("cat-rides");
+    const rides = room === HOME && (await this.state.storage.get("cat-rides"));
     if (rides && typeof rides === "object") {
-      const online = new Set(this.players().map((q) => q.id));
+      const now = Date.now();
+      const online = new Set(this.players(HOME).map((q) => q.id));
       for (const id of CAT_IDS) {
         const r = rides[id];
-        if (r?.playerId && r.until > Date.now() && online.has(r.playerId)) {
-          server.send(JSON.stringify({ t: "cat-ride", id, playerId: r.playerId, at: r.at, until: r.until }));
+        if (r?.playerId && r.until > now && online.has(r.playerId)) {
+          server.send(JSON.stringify({
+            t: "cat-ride",
+            id,
+            playerId: r.playerId,
+            at: r.at,
+            until: r.until,
+            ...(r.at > now && Number.isInteger(r.phrase) && { phrase: r.phrase }),
+          }));
         }
       }
     }
-    const messages = await this.history();
+    const messages = await this.history(room);
     if (messages.length) server.send(JSON.stringify({ t: "history", messages }));
-    server.send(JSON.stringify({ t: "state", players: this.players().filter((p) => p.id !== id) }));
+    server.send(JSON.stringify({ t: "state", players: this.players(room).filter((p) => p.id !== id) }));
+    if (room === HOME) {
+      await this.queueTtt(async () => {
+        const game = await this.syncTttAndBroadcast(server);
+        server.send(JSON.stringify({ t: "ttt", game }));
+      });
+    }
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -608,27 +686,57 @@ export class Room {
   public(p) {
     return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
   }
-  players() {
+  // the players of one scene (every scene when `room` is left out)
+  players(room) {
     return this.openSockets()
       .map((ws) => ws.deserializeAttachment())
-      .filter((p) => p && p.joinedAt)
+      .filter((p) => p && p.joinedAt && (!room || roomOf(p) === room))
       .map((p) => this.public(p));
   }
 
-  broadcast(msg, except) {
+  // to one scene's players, or to everyone when `room` is left out (the wall, the radio)
+  broadcast(msg, except, room) {
     const s = JSON.stringify(msg);
     const dead = [];
     for (const ws of this.openSockets()) {
       if (ws === except) continue;
+      if (room && roomOf(ws.deserializeAttachment()) !== room) continue;
       try { ws.send(s); } catch { dead.push(ws); }
     }
     for (const ws of dead) this.leave(ws, 1000, "send failed");
   }
 
-  // rate limit (token bucket): movement and seats per connection, chat and the rest shared by everyone on one IP
+  // Seat changes, moves and join snapshots share one queue so they see each game update in order.
+  queueTtt(work) {
+    const next = this.tttQueue.then(work);
+    this.tttQueue = next.catch(() => {}); // a failed operation still lets the next one reconcile
+    return next;
+  }
+
+  async loadAndSyncTtt() {
+    const game = (await this.state.storage.get("ttt")) ?? createGame();
+    const players = this.players(HOME);
+    const x = players.find((p) => p.seat === TTT_SEAT_X)?.id;
+    const o = players.find((p) => p.seat === TTT_SEAT_O)?.id;
+    return syncSeats(game, x, o);
+  }
+
+  async saveTttAndBroadcast(game, except) {
+    // Keep the last board revision in storage even when both chairs empty so a stale move can never match a later game.
+    await this.state.storage.put("ttt", game);
+    this.broadcast({ t: "ttt", game }, except, HOME);
+  }
+
+  async syncTttAndBroadcast(except) {
+    const { state: game, changed } = await this.loadAndSyncTtt();
+    if (changed) await this.saveTttAndBroadcast(game, except);
+    return game;
+  }
+
+  // rate limit (token bucket): movement, seats and games per connection, the rest shared by everyone on one IP
   allowed(p, type) {
     const [cap, refill] = RATES[type] || RATES.other;
-    const key = (type === "pos" || type === "sit" ? p.id : p.ip) + "|" + type;
+    const key = (type === "pos" || type === "sit" || type === "ttt" ? p.id : p.ip) + "|" + type;
     const now = Date.now() / 1000;
     let k = this.buckets.get(key);
     if (!k) this.buckets.set(key, (k = { tokens: cap, at: now }));
@@ -640,19 +748,27 @@ export class Room {
   }
 
   async webSocketMessage(ws, raw) {
-    if (typeof raw !== "string" || raw.length > MAX_BYTES) return;
+    if (typeof raw !== "string" || raw.length > MAX_BYTES || (raw.length > MAX_BYTES / 3 && new TextEncoder().encode(raw).byteLength > MAX_BYTES)) return;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== "object") return;
     const p = ws.deserializeAttachment();
     if (!p) return;
     if (!p.joinedAt && m.t !== "hello") return;
-    const type = m.t === "pos" ? "pos" : m.t === "chat" || m.t === "dm" ? "chat" : m.t === "sit" ? "sit" : m.t === "github-start" ? "github" : SOCIAL.includes(m.t) ? "social" : "other";
+    // what a player does is seen by the players of the same scene
+    const room = roomOf(p);
+    const say = (msg, except) => this.broadcast(msg, except, room);
+    if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
+    let type = "other";
+    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat") type = m.t;
+    else if (m.t === "dm") type = "chat";
+    else if (m.t === "github-start") type = "github";
+    else if (SOCIAL.includes(m.t)) type = "social";
     // the seat the room really has for this player, tagged with the request it answers
-    const seatReply = () => ws.send(JSON.stringify({ t: "seat", id: p.id, seat: p.seat ?? -1, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
+    const seatReply = (seat = p.seat ?? -1) => ws.send(JSON.stringify({ t: "seat", id: p.id, seat, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
     if (!this.allowed(p, type)) {
       if (type === "chat") this.strike(ws, p.ip);
-      // a dropped sit would leave the client and the room disagreeing: tell it where it really is
+      // a dropped sit would leave the client and the room disagreeing: tell it where it really is without queuing work
       if (type === "sit") seatReply();
       return;
     }
@@ -674,23 +790,23 @@ export class Room {
       p.joinedAt = Date.now();
       ws.serializeAttachment(p);
       this.stat("join", p);
-      this.broadcast({ t: "joined", player: this.public(p) }, ws);
+      say({ t: "joined", player: this.public(p) }, ws);
       await this.rememberName(p);
     } else if (m.t === "gender") {
       p.gender = gender(m.gender);
       p.cap = cap(m.cap);
       ws.serializeAttachment(p);
-      this.broadcast({ t: "gender", id: p.id, gender: p.gender, cap: p.cap }, ws);
+      say({ t: "gender", id: p.id, gender: p.gender, cap: p.cap }, ws);
       await this.saveLook(p);
     } else if (m.t === "color") {
       p.color = nameColor(m.color);
       ws.serializeAttachment(p);
-      this.broadcast({ t: "color", id: p.id, color: p.color }, ws);
+      say({ t: "color", id: p.id, color: p.color }, ws);
       await this.saveLook(p);
     } else if (m.t === "name") {
       p.name = this.nameFor(ws, m.name);
       ws.serializeAttachment(p);
-      this.broadcast({ t: "name", id: p.id, name: p.name }, ws);
+      say({ t: "name", id: p.id, name: p.name }, ws);
       await this.rememberName(p);
       await this.saveLook(p);
     } else if (m.t === "pos") {
@@ -700,24 +816,45 @@ export class Room {
       p.step = Math.abs(m.step | 0) % 4;
       ws.serializeAttachment(p);
       // run: the sender is running (others draw the run frames); not kept, the next pos says it again
-      this.broadcast({ t: "pos", id: p.id, x: p.x, z: p.z, dir: p.dir, step: p.step, ...(m.run && { run: 1 }) }, ws);
+      say({ t: "pos", id: p.id, x: p.x, z: p.z, dir: p.dir, step: p.step, ...(m.run && { run: 1 }) }, ws);
     } else if (m.t === "sit") {
       // one player per seat; -1 stands up. A taken seat is refused back to the sender only,
       // with the seat the room really has for them
-      const seat = Number.isInteger(m.seat) && m.seat >= 0 && m.seat < MAX_SEATS ? m.seat : -1;
-      if (seat >= 0 && this.players().some((q) => q.id !== p.id && q.seat === seat)) {
-        seatReply();
-        return;
-      }
-      // nobody gets into the roller coaster's sleigh while it is out on the track
-      if (seat >= COASTER_SEATS[0] && seat < COASTER_SEATS[1] && seat !== p.seat && !coasterBoarding(Date.now())) {
-        seatReply();
-        return;
-      }
-      p.seat = seat;
-      ws.serializeAttachment(p);
-      // not back to the sender: it already moved, and a late echo would undo a quick sit/stand
-      this.broadcast({ t: "seat", id: p.id, seat }, ws);
+      const seat = Number.isInteger(m.seat) && m.seat >= 0 && m.seat < seatsIn(room) ? m.seat : -1;
+      await this.queueTtt(async () => {
+        const current = ws.deserializeAttachment();
+        if (!current || current.left || ws.readyState !== 1) return;
+        const prevSeat = current.seat ?? -1;
+        if (seat >= 0 && this.players(room).some((q) => q.id !== current.id && q.seat === seat)) {
+          seatReply(prevSeat);
+          return;
+        }
+        // nobody gets into the roller coaster's sleigh while it is out on the track
+        if (room === HOME && seat >= COASTER_SEATS[0] && seat < COASTER_SEATS[1] && seat !== prevSeat && !coasterBoarding(Date.now())) {
+          seatReply(prevSeat);
+          return;
+        }
+        current.seat = seat;
+        ws.serializeAttachment(current);
+        // not back to the sender: it already moved, and a late echo would undo a quick sit/stand
+        say({ t: "seat", id: current.id, seat }, ws);
+        if (room === HOME && (isTttSeat(prevSeat) || isTttSeat(seat))) await this.syncTttAndBroadcast();
+      });
+    } else if (m.t === "ttt") {
+      const validAction =
+        (m.action === "move" && Number.isInteger(m.cell) && m.cell >= 0 && m.cell < 9) ||
+        m.action === "rematch";
+      if (!p.joinedAt || !isTttSeat(p.seat) || !validAction || !Number.isSafeInteger(m.rev)) return;
+      await this.queueTtt(async () => {
+        const { state, changed } = await this.loadAndSyncTtt();
+        const current = ws.deserializeAttachment();
+        let game = state;
+        if (ws.readyState === 1 && current?.joinedAt && !current.left && isTttSeat(current.seat)) {
+          if (m.action === "move") game = applyMove(state, current.id, m.cell, m.rev).state;
+          else if (m.action === "rematch") game = requestRematch(state, current.id, m.rev).state;
+        }
+        if (changed || game !== state) await this.saveTttAndBroadcast(game);
+      });
     } else if (m.t === "capy") {
       // Someone fed the capybara. The clients walk it by the room's clock; a feeding stops that clock
       // for it from `at` to `until`, and `lost` adds up every stop before, so everyone computes the
@@ -727,42 +864,67 @@ export class Room {
       if (now < c.until + CAPY_REST_MS) return;
       const fed = { at: now, until: now + CAPY_SIT_MS, lost: c.lost + (c.until - c.at) };
       await this.state.storage.put("capy", fed);
-      this.broadcast({ t: "capy", ...fed, phrase: Math.floor(Math.random() * 1000) });
+      say({ t: "capy", ...fed, phrase: Math.floor(Math.random() * 1000) });
     } else if (m.t === "stone") {
       // only relayed (nothing kept): 1 to 6 touches, each a pair of finite numbers in the town
       if (!Array.isArray(m.pts) || m.pts.length < 1 || m.pts.length > 6) return;
       const pts = m.pts.map((q) => (Array.isArray(q) && q.length === 2 ? q.map(number) : null));
       if (pts.some((q) => !q)) return;
-      this.broadcast({ t: "stone", id: p.id, pts }, ws);
+      say({ t: "stone", id: p.id, pts }, ws);
     } else if (m.t === "ground") {
       // kept on the player, so whoever joins later sees them sitting there
       p.ground = m.on === true;
       ws.serializeAttachment(p);
-      this.broadcast({ t: "ground", id: p.id, on: p.ground }, ws);
+      say({ t: "ground", id: p.id, on: p.ground }, ws);
     } else if (m.t === "fish") {
       // the fishing line is out (where the bobber floats, in the town) or back in. Kept on the
       // player, so whoever joins later sees it; the timer itself stays in that player's browser
       p.fish = m.on === true ? [number(m.x), number(m.z)] : null;
       ws.serializeAttachment(p);
-      this.broadcast({ t: "fish", id: p.id, fish: p.fish }, ws);
+      say({ t: "fish", id: p.id, fish: p.fish }, ws);
     } else if (m.t === "cat") {
       if (typeof m.id !== "string" || !CAT_IDS.includes(m.id)) return;
       const now = Date.now();
-      const cats = (await this.state.storage.get("cats")) || {};
+      const [cats, rides] = await Promise.all([
+        this.state.storage.get("cats").then((v) => v || {}),
+        this.state.storage.get("cat-rides").then((v) => v || {}),
+      ]);
       const c = cats[m.id] || { at: 0, until: 0, lost: 0 };
       if (now < c.until + CAT_REST_MS) return;
-      // a cat riding someone's head cannot be fed until it hops back down
-      const rides = (await this.state.storage.get("cat-rides")) || {};
-      if (rides[m.id]?.playerId && rides[m.id].until > now) return;
+      // a cat actively riding someone's head cannot be fed until it hops back down
+      // (a roaming cat with an invisible future staggered auto-ride can still be fed)
+      if (rides[m.id]?.playerId && rides[m.id].at <= now && rides[m.id].until > now) return;
+      const hadPendingSelf = !!(rides[m.id]?.playerId && rides[m.id].at > now && rides[m.id].until > now);
+      const playerBusy = Object.entries(rides).some(
+        ([otherId, r]) => otherId !== m.id && r?.playerId === p.id && r.until > now && (r.at <= now || cats[otherId]?.until > now),
+      );
       const fed = { at: now, until: now + CAT_SIT_MS, lost: c.lost + (c.until - c.at) };
       cats[m.id] = fed;
-      await this.state.storage.put("cats", cats);
-      this.broadcast({ t: "cat", id: m.id, ...fed, phrase: Math.floor(Math.random() * 1000) });
+      const cancelled = [];
+      let ride = null;
+      if (!playerBusy && Math.random() < CAT_FEED_RIDE_CHANCE) {
+        for (const [otherId, r] of Object.entries(rides)) {
+          if (otherId !== m.id && r?.playerId === p.id && r.at > now && r.until > now && !(cats[otherId]?.until > now)) {
+            delete rides[otherId];
+            cancelled.push({ t: "cat-ride", id: otherId, playerId: null, at: now, until: now });
+          }
+        }
+        const phrase = Math.floor(Math.random() * 1000);
+        ride = { playerId: p.id, at: fed.until, until: fed.until + CAT_RIDE_MS, phrase };
+        rides[m.id] = ride;
+      } else if (hadPendingSelf) {
+        delete rides[m.id];
+        cancelled.push({ t: "cat-ride", id: m.id, playerId: null, at: now, until: now });
+      }
+      await this.state.storage.put(ride || cancelled.length ? { cats, "cat-rides": rides } : { cats });
+      say({ t: "cat", id: m.id, ...fed, phrase: Math.floor(Math.random() * 1000) });
+      for (const msg of cancelled) say(msg);
+      if (ride) say({ t: "cat-ride", id: m.id, ...ride });
     } else if (m.t === "hold") {
       // what the player holds; the client draws it on someone seated, and the coffee or cigarette also on someone standing still
       p.hold = [1, 2, 3, 4].includes(m.item) ? m.item : 0;
       ws.serializeAttachment(p);
-      this.broadcast({ t: "hold", id: p.id, item: p.hold }, ws);
+      say({ t: "hold", id: p.id, item: p.hold }, ws);
     } else if (m.t === "github-start") {
       await this.githubStart(ws);
     } else if (m.t === "github-poll") {
@@ -770,16 +932,20 @@ export class Room {
     } else if (m.t === "github") {
       await this.githubResume(ws, m.session);
     } else if (m.t === "github-out") {
-      if (typeof m.session === "string" && GH_SESSION.test(m.session)) await this.state.storage.delete(await sessionKey(m.session));
-      await this.setContributor(ws, "");
+      if (typeof m.session === "string" && GH_SESSION.test(m.session)) {
+        try { await this.accounts.closeSession(await sessionKey(m.session)); } catch {}
+      }
+      await this.setContributor(ws, null);
     } else if (m.t === "dm" || SOCIAL.includes(m.t)) {
       await this.socialMessage(ws, p, m);
     } else if (m.t === "auth") {
       if (!(await this.isAdmin(ws, p, m.password))) return;
       // everyone sees who the admin is (badge over the name, colour in the chat)
-      p.admin = true;
-      ws.serializeAttachment(p);
-      this.broadcast({ t: "admin", id: p.id });
+      const current = ws.deserializeAttachment();
+      if (!current || current.left || ws.readyState !== 1) return;
+      current.admin = true;
+      ws.serializeAttachment(current);
+      say({ t: "admin", id: current.id });
       if (!m.quiet) ws.send(JSON.stringify({ t: "admin-ok" }));
     } else if (m.t === "who") {
       if (!(await this.isAdmin(ws, p, m.password))) return;
@@ -810,9 +976,9 @@ export class Room {
       s.lastText = text;
       s.lastAt = now;
       const msg = { id: p.id, name: p.name, text, at: now, ...(p.color && { color: p.color }), ...(p.admin && { admin: true }), ...(p.prs > 0 && { prs: p.prs }), ...(p.acct != null && { n: p.acct }) };
-      this.broadcast({ t: "chat", ...msg });
+      say({ t: "chat", ...msg });
       this.stat("chat", p);
-      await this.saveHistory([...(await this.history()), msg]);
+      await this.saveHistory([...(await this.history(room)), msg], room);
     }
   }
 
@@ -821,7 +987,7 @@ export class Room {
   async githubStart(ws) {
     const fail = (msg) => ws.send(JSON.stringify({ t: "github-fail", msg }));
     const id = ws.deserializeAttachment()?.id;
-    if (!this.env.GITHUB_CLIENT_ID) return fail("github login is not set up on this server");
+    if (!this.env.GITHUB_CLIENT_ID || !this.accounts.on) return fail("github login is not set up on this server");
     if (!id || this.ghBusy.has(id)) return;
     this.ghBusy.add(id);
     let r = null;
@@ -829,7 +995,8 @@ export class Room {
       const res = await fetch(GH_WEB + "/login/device/code", {
         method: "POST",
         headers: { ...GH_HEADERS, "Content-Type": "application/json" },
-        body: JSON.stringify({ client_id: this.env.GITHUB_CLIENT_ID }),
+        // user:email: the account keeps the player's verified e-mail (worker/accounts.js); nothing else is asked for
+        body: JSON.stringify({ client_id: this.env.GITHUB_CLIENT_ID, scope: "user:email" }),
       });
       r = await res.json();
     } catch {} finally { this.ghBusy.delete(id); }
@@ -871,11 +1038,21 @@ export class Room {
       const user = await (await fetch(GH_API + "/user", { headers: auth })).json();
       const login = typeof user?.login === "string" ? user.login.toLowerCase() : "";
       if (!GH_LOGIN.test(login)) return end("github login failed, type /github again");
+      const githubId = Number.isSafeInteger(user.id) && user.id > 0 ? user.id : null;
+      let email = null;
+      try { email = primaryEmail(await (await fetch(GH_API + "/user/emails?per_page=100", { headers: auth })).json()); } catch {}
       await this.readContributors(auth);
+      // the account (made now, on a first login) and a session of the room's own for this browser
+      let account;
       const session = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
-      await this.state.storage.put(await sessionKey(session), { login, at: Date.now() });
+      try {
+        account = await this.accounts.signIn({ login, githubId, email });
+        await this.accounts.openSession(await sessionKey(session), account.n);
+      } catch {
+        return end("could not open your account, type /github again");
+      }
       end();
-      const prs = await this.setContributor(ws, login);
+      const prs = await this.setContributor(ws, account);
       ws.send(JSON.stringify({ t: "github-ok", session, login, prs }));
     } catch {
       // GitHub is slow or down: the player keeps asking until the code expires
@@ -885,16 +1062,21 @@ export class Room {
   }
   // A browser that logged in before comes back with its session.
   async githubResume(ws, session) {
-    if (typeof session !== "string" || !GH_SESSION.test(session)) return;
-    const saved = await this.state.storage.get(await sessionKey(session));
-    if (!GH_LOGIN.test(saved?.login || "")) return void ws.send(JSON.stringify({ t: "github-out" }));
-    await this.setContributor(ws, saved.login);
+    if (typeof session !== "string" || !GH_SESSION.test(session) || !this.accounts.on) return;
+    let account;
+    try {
+      account = await this.accounts.session(await sessionKey(session));
+    } catch {
+      return; // the accounts database did not answer: a guest for now, the browser keeps its session
+    }
+    if (!account) return void ws.send(JSON.stringify({ t: "github-out" }));
+    await this.setContributor(ws, account);
   }
-  // Whose connection this is on GitHub ("" = nobody): its account (made on the first login, worker/social.js)
-  // and how many merged pull requests that is; everyone is told.
-  async setContributor(ws, login) {
+  // Whose connection this is: its account (worker/accounts.js; null = nobody) and how many merged pull
+  // requests its GitHub login has; everyone is told.
+  async setContributor(ws, account) {
+    const login = account?.login || "";
     const counts = login ? await this.contributors() : {};
-    const account = login ? await this.accountOf(login, true) : null;
     const p = ws.deserializeAttachment();
     if (!p || p.left) return 0;
     const before = p.prs | 0;
@@ -904,10 +1086,10 @@ export class Room {
     if (account) p.acct = account.n;
     else delete p.acct;
     ws.serializeAttachment(p);
-    if (p.prs !== before) this.broadcast({ t: "contrib", id: p.id, prs: p.prs });
+    if (p.prs !== before) this.broadcast({ t: "contrib", id: p.id, prs: p.prs }, null, roomOf(p));
     const now = p.acct ?? -1;
     if (now !== was) {
-      this.broadcast({ t: "acct", id: p.id, n: now });
+      this.broadcast({ t: "acct", id: p.id, n: now }, null, roomOf(p));
       if (was >= 0) await this.presence(was, false);
     }
     if (account) await this.accountAttached(ws, account, now !== was);
@@ -948,7 +1130,7 @@ export class Room {
       if (!p?.gh || p.left || (p.prs | 0) === (counts[p.gh] | 0)) continue;
       p.prs = Math.min(9999, counts[p.gh] | 0);
       ws.serializeAttachment(p);
-      this.broadcast({ t: "contrib", id: p.id, prs: p.prs });
+      this.broadcast({ t: "contrib", id: p.id, prs: p.prs }, null, roomOf(p));
     }
   }
 
@@ -1001,7 +1183,7 @@ export class Room {
     const ips = new Set([target.ip]);
     // a banned player's messages leave the history too
     const gone = new Set(sockets.map((w) => w.deserializeAttachment()).filter((q) => q && ips.has(q.ip)).map((q) => q.id));
-    await this.saveHistory((await this.history()).filter((m) => !gone.has(m.id)));
+    for (const room of ROOMS) await this.saveHistory((await this.history(room)).filter((m) => !gone.has(m.id)), room);
     const until = Date.now() + (action === "ban" ? BAN_MS : KICK_MS);
     for (const ip of ips) await this.state.storage.put("ban:" + ip, until);
     const msg = action === "ban" ? "you were banned from the room" : "you were kicked, come back later";
@@ -1011,6 +1193,7 @@ export class Room {
       this.leave(w, 4003, action);
     }
     await this.syncHeartbeatAlarm();
+    await this.tttQueue;
     tell(`${action === "ban" ? "banned" : "kicked"} ${name}`);
   }
 
@@ -1036,12 +1219,13 @@ export class Room {
   }
 
   // kept in storage so it survives the object sleeping (hibernation)
-  async history() {
-    const all = (await this.state.storage.get("chat")) || [];
+  // each scene has its own chat history ("chat" is the town's, as before there were scenes)
+  async history(room = HOME) {
+    const all = (await this.state.storage.get(historyKey(room))) || [];
     return all.filter((m) => m.at > Date.now() - HISTORY_MS);
   }
-  async saveHistory(messages) {
-    await this.state.storage.put("chat", messages.slice(-HISTORY_SIZE));
+  async saveHistory(messages, room = HOME) {
+    await this.state.storage.put(historyKey(room), messages.slice(-HISTORY_SIZE));
   }
 
   spamOf(ip, now) {
@@ -1099,31 +1283,51 @@ export class Room {
     await this.maybeStartCatRide(Date.now());
     await this.maybeStartOwlVisit(Date.now());
     if (this.openSockets().length > 0) await this.state.storage.setAlarm(Date.now() + HEARTBEAT_CHECK_MS);
+    await this.tttQueue;
   }
-  // Server-only cat-on-head lottery: picks a random online player on the heartbeat alarm,
-  // avoiding players already carrying another cat and launching at most one new ride per tick.
+  // Server-only cat-on-head lottery: picks random online players on the heartbeat alarm,
+  // shuffling cat order, staggering jumps across CAT_RIDE_STAGGER_MS, and avoiding players
+  // already carrying (or scheduled to carry) a cat.
   async maybeStartCatRide(now) {
-    const players = this.players();
+    const players = this.players(HOME); // the cats only climb on someone who is in the town
     if (!players.length) return;
-    const rides = (await this.state.storage.get("cat-rides")) || {};
-    const cats = (await this.state.storage.get("cats")) || {};
+    const [rides, cats] = await Promise.all([
+      this.state.storage.get("cat-rides").then((v) => v || {}),
+      this.state.storage.get("cats").then((v) => v || {}),
+    ]);
     const occupied = await this.headsTaken(now, rides);
     const available = players.filter((p) => !occupied.has(p.id));
     if (!available.length) return;
-    let changed = false;
-    for (const id of CAT_IDS) {
+    const order = [...CAT_IDS];
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    const winners = [];
+    for (const id of order) {
+      if (!available.length) break;
       const r = rides[id];
       if (r && now < r.until + CAT_RIDE_EVERY_MS) continue;
       if (cats[id]?.until > now) continue;
-      if (Math.random() > CAT_RIDE_CHANCE) continue;
-      const pick = available[Math.floor(Math.random() * available.length)];
-      const ride = { playerId: pick.id, at: now, until: now + CAT_RIDE_MS };
-      rides[id] = ride;
-      changed = true;
-      this.broadcast({ t: "cat-ride", id, ...ride, phrase: Math.floor(Math.random() * 1000) });
-      break;
+      if (Math.random() >= CAT_RIDE_CHANCE) continue;
+      const [pick] = available.splice(Math.floor(Math.random() * available.length), 1);
+      winners.push({ id, pick });
     }
-    if (changed) await this.state.storage.put("cat-rides", rides);
+    if (!winners.length) return;
+    const slice = CAT_RIDE_STAGGER_MS / winners.length;
+    const margin = Math.min(2_000, slice * 0.15);
+    const started = [];
+    for (let i = 0; i < winners.length; i++) {
+      const { id, pick } = winners[i];
+      const offset = Math.floor(i * slice + Math.random() * Math.max(1, slice - margin));
+      const at = now + offset;
+      const phrase = Math.floor(Math.random() * 1000);
+      const ride = { playerId: pick.id, at, until: at + CAT_RIDE_MS, phrase };
+      rides[id] = ride;
+      started.push({ t: "cat-ride", id, ...ride });
+    }
+    await this.state.storage.put("cat-rides", rides);
+    for (const msg of started) this.broadcast(msg, null, HOME);
   }
   // players with a cat or an owl on their head: one animal per head
   async headsTaken(now, rides, visits) {
@@ -1137,7 +1341,7 @@ export class Room {
   }
   // the owls' turn of the same lottery: at most one owl lands on a head per tick
   async maybeStartOwlVisit(now) {
-    const players = this.players();
+    const players = this.players(HOME); // the owls are the town's too
     if (!players.length) return;
     const visits = (await this.state.storage.get("owl-visits")) || {};
     const occupied = await this.headsTaken(now, undefined, visits);
@@ -1149,7 +1353,7 @@ export class Room {
       if (Math.random() > CAT_RIDE_CHANCE) continue;
       const pick = available[Math.floor(Math.random() * available.length)];
       visits[id] = { playerId: pick.id, at: now, until: now + OWL_VISIT_MS };
-      this.broadcast({ t: "owl", id, ...visits[id] });
+      this.broadcast({ t: "owl", id, ...visits[id] }, null, HOME);
       await this.state.storage.put("owl-visits", visits);
       return;
     }
@@ -1164,7 +1368,7 @@ export class Room {
       if (v?.playerId === playerId && v.until > now) {
         visits[id] = { playerId: null, at: v.at, until: now };
         changed = true;
-        this.broadcast({ t: "owl", id, playerId: null, at: now, until: now });
+        this.broadcast({ t: "owl", id, playerId: null, at: now, until: now }, null, HOME);
       }
     }
     if (changed) await this.state.storage.put("owl-visits", visits);
@@ -1177,9 +1381,10 @@ export class Room {
     for (const id of CAT_IDS) {
       const r = rides[id];
       if (r?.playerId === playerId && r.until > now) {
-        rides[id] = { playerId: null, at: r.at, until: now };
+        if (r.at > now) delete rides[id];
+        else rides[id] = { playerId: null, at: r.at, until: now };
         changed = true;
-        this.broadcast({ t: "cat-ride", id, playerId: null, at: now, until: now });
+        this.broadcast({ t: "cat-ride", id, playerId: null, at: now, until: now }, null, HOME);
       }
     }
     if (changed) await this.state.storage.put("cat-rides", rides);
@@ -1202,16 +1407,19 @@ export class Room {
         break;
       }
     }
+    await this.tttQueue;
     return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   }
 
   async webSocketClose(ws, code, reason) {
     this.leave(ws, code, reason);
     await this.syncHeartbeatAlarm();
+    await this.tttQueue;
   }
   async webSocketError(ws) {
     this.leave(ws, 1000, "error");
     await this.syncHeartbeatAlarm();
+    await this.tttQueue;
   }
   leave(ws, code = 1000, reason = "") {
     if (this.leftSockets.has(ws)) {
@@ -1221,16 +1429,22 @@ export class Room {
     this.leftSockets.add(ws);
     const p = ws.deserializeAttachment();
     if (p && !p.left) {
+      const wasTttSeat = isTttSeat(p.seat);
+      p.seat = -1;
       p.left = true;
       try { ws.serializeAttachment(p); } catch {}
       if (p.joinedAt) this.stat("leave", p, [Math.round((Date.now() - p.joinedAt) / 1000)]);
       for (const k of this.buckets.keys()) if (k.startsWith(p.id + "|")) this.buckets.delete(k);
       safeClose(ws, code, reason);
       if (p.joinedAt) {
-        this.broadcast({ t: "left", id: p.id }, ws);
+        this.broadcast({ t: "left", id: p.id }, ws, roomOf(p));
         this.clearCatRideFor(p.id).catch(() => {});
         this.clearOwlVisitFor(p.id).catch(() => {});
         if (p.acct != null) this.presence(p.acct, false).catch(() => {});
+      }
+      if (wasTttSeat) {
+        const work = this.queueTtt(() => this.syncTttAndBroadcast());
+        this.state.waitUntil?.(work);
       }
     } else {
       safeClose(ws, code, reason);
@@ -1243,14 +1457,14 @@ installSocial(Room, { cleanText });
 export default {
   // once a day: archive yesterday's numbers in the room's storage (see Room.archive)
   async scheduled(event, env) {
-    await env.ROOM.get(env.ROOM.idFromName(ROOMS[0])).fetch("https://room/internal/archive");
+    await env.ROOM.get(env.ROOM.idFromName(HOME)).fetch("https://room/internal/archive");
   },
   async fetch(req, env) {
     const url = new URL(req.url);
     // stats: the room's Durable Object checks the admin password (same lockout as the game)
     if (url.pathname === "/api/stats") {
       if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-      return env.ROOM.get(env.ROOM.idFromName(ROOMS[0])).fetch(req);
+      return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
     }
     // pagehide beacon: immediate cleanup when closing the tab or browser
     if (url.pathname === "/api/leave") {
@@ -1258,7 +1472,7 @@ export default {
       const origin = req.headers.get("Origin");
       const ok = [url.origin, ...(env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)];
       if (!origin || !ok.includes(origin)) return new Response("origin not allowed", { status: 403 });
-      return env.ROOM.get(env.ROOM.idFromName(ROOMS[0])).fetch(req);
+      return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
     }
     // message wall: writes only from the site itself (same origin check as the WebSocket)
     if (url.pathname === "/api/notes" || url.pathname.startsWith("/api/notes/")) {
@@ -1267,12 +1481,12 @@ export default {
         const ok = [url.origin, ...(env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)];
         if (!origin || !ok.includes(origin)) return new Response("origin not allowed", { status: 403 });
       }
-      return env.ROOM.get(env.ROOM.idFromName(ROOMS[0])).fetch(req);
+      return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
     }
-    // /ws/<room>  ->  that room's Durable Object. Everything else is the static site (assets).
-    const m = url.pathname.match(/^\/ws\/([a-z0-9-]{1,32})$/i);
-    if (!m) return env.ASSETS ? env.ASSETS.fetch(req) : new Response("lofi-lobby", { status: 404 });
-    if (!ROOMS.includes(m[1].toLowerCase())) return new Response("unknown room", { status: 404 });
+    // /ws/<scene>  ->  the room's Durable Object. Everything else is the static site (assets).
+    const room = roomOfPath(url.pathname);
+    if (room === "") return env.ASSETS ? env.ASSETS.fetch(req) : new Response("lofi-lobby", { status: 404 });
+    if (room === null) return new Response("unknown room", { status: 404 });
 
     // only accept connections from the site itself (or origins listed in ALLOWED_ORIGINS)
     const origin = req.headers.get("Origin");
@@ -1280,7 +1494,9 @@ export default {
     allowed.push(url.origin);
     if (!origin || !allowed.includes(origin)) return new Response("origin not allowed", { status: 403 });
 
-    const stub = env.ROOM.get(env.ROOM.idFromName(m[1].toLowerCase()));
-    return stub.fetch(req);
+    // one object for every scene: it is told which scene this connection is in
+    const fwd = new Request(req);
+    fwd.headers.set("X-Room", room);
+    return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(fwd);
   },
 };
