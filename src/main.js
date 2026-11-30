@@ -5061,8 +5061,30 @@ const wall = setupWall({
   getGender: () => GENDER,
   isAdmin: () => IS_ADMIN,
   getSession: githubSession, // a logged-in writer's notes carry their account (the room checks the session)
-  // a writer's name on the wall: their profile (an account's if they wrote it logged in, else their name and look)
-  openAuthor: ({ name, gender, n }) => social.openProfile(n, { name, gender }),
+  // a writer's name on the wall: their profile (enriched with live room state when they are online)
+  openAuthor: ({ name, gender, n, at }) => {
+    const myN = social.myAccount();
+    let seen = { name, gender, at };
+    if (n >= 0) {
+      if (myN === n) seen = { id: myId, name: NAME, color: COLOR, gender: GENDER, cap: myCap(), online: true, n };
+      else {
+        const found = [...others.entries()].find(([, o]) => o.n === n);
+        if (found) {
+          const [id, o] = found;
+          seen = { id, name: o.name || name, color: o.color, gender: o.gender, cap: o.cap, prs: o.prs, online: true, n };
+        }
+      }
+    } else if (myN < 0 && NAME === name) {
+      seen = { id: myId, name: NAME, color: COLOR, gender: GENDER, cap: myCap(), online: true };
+    } else {
+      const found = [...others.entries()].find(([, o]) => !(o.n >= 0) && o.name === name);
+      if (found) {
+        const [id, o] = found;
+        seen = { id, name: o.name || name, color: o.color, gender: o.gender, cap: o.cap, prs: o.prs, online: true };
+      }
+    }
+    social.openProfile(n, seen);
+  },
 });
 // accounts, profiles, friends and private chat
 const social = setupSocial({
