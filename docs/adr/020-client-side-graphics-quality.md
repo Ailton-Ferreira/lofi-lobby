@@ -1,4 +1,4 @@
-# ADR 017: Client-side graphics quality and low-performance mode
+# ADR 020: Client-side graphics quality and low-performance mode
 
 | | |
 |---|---|
