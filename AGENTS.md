@@ -25,3 +25,10 @@ npm run deploy-your-own
 - Keep the town model, textures and trainer sheets in `public/assets/` versioned and included in production builds; the code-generated fallbacks remain for load failures ([ADR 005](docs/adr/005-version-and-deploy-game-assets.md)).
 - Accounts and sessions are in D1 (`worker/accounts.js`, [ADR 015](docs/adr/015-accounts-in-d1.md)); an account's e-mail never goes to a browser.
 - Secrets live only in Worker secrets and the git-ignored `.dev.vars`.
+
+## Opening a pull request
+
+- **A banner first.** The first image of the description must be a picture of the change, uploaded to GitHub (dragged into the description, or attached with `gh`): the "PR banner" check fails without it, and the game's newspaper prints it with the pull request ([ADR 022](docs/adr/022-news-board.md)).
+- **Show the change in the description.** The owner approves from the pull request page, without running the game: add screenshots and/or a short video of everything a player sees or feels (before and after, each state, phone and computer when the layout differs, two players for anything multiplayer). Take them from the game running in the browser; if you cannot attach images yourself, say so and ask the person to add them before the pull request is opened.
+- **The title is a headline players read** in the game: write it for them ("Skip stones on the pond"), not for the code.
+- The rest is in [CONTRIBUTING.md](CONTRIBUTING.md).
