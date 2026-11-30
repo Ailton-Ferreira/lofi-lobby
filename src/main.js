@@ -5,6 +5,7 @@ import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
 import { createBoard, setupWall } from "./board.js";
 import { createStones } from "./stones.js";
+import { createJumpingFish } from "./fish.js";
 import { addSitFrames, sitFramePos } from "./ground-sit.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
@@ -4561,6 +4562,7 @@ function updateCapy() {
 // You plan the throw (where the stone touches the water), see it at once, and the room sends it to
 // everyone; others animate the same path from your hand (src/stones.js).
 const stones = createStones(scene, { surfaceY: (x, z) => topHeight(x, z), camera, frozen: () => pondFrozen });
+const fish = createJumpingFish(scene, { camera, hash: catHash, waterY, splash: stones.splash });
 const STONE_NEAR = 4.5; // how close to the pond you must be
 const STONE_EVERY_MS = 1200;
 let lastStone = 0;
@@ -5067,6 +5069,7 @@ function loop() {
   houseLights?.update(performance.now() / 1000, dayAmount);
   christmasTree?.update(performance.now() / 1000, dayAmount);
   stones.update(dt);
+  if (pondBox && sceneId === HOME && !pondFrozen) fish.update(roomNow(), pondBox); // the town pond's fish: not under the ice, not in another scene
   updateFireflies();
   let dx = 0,
     dz = 0;
