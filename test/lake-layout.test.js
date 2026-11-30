@@ -176,9 +176,14 @@ test("an instancing budget: few kinds of thing, each drawn once", () => {
   assert.ok(layout.flowers.length + layout.cattails.length < 600);
 });
 
-test("no pines block the camera sightline in front of the cabin", () => {
+test("no pines clip the cabin roof/chimney or block its front sightline", () => {
+  const { cabin } = layout;
+  const clipping = layout.pines.filter(
+    (p) => Math.abs(p.x - cabin.boxX) < cabin.w / 2 + 2.8 && Math.abs(p.z - cabin.boxZ) < cabin.d / 2 + 2.8,
+  );
+  assert.equal(clipping.length, 0);
   const blocking = layout.pines.filter(
-    (p) => p.x > layout.cabin.x - 6 && p.x < layout.cabin.x + 6 && p.z > layout.cabin.z && p.z < layout.cabin.z + 20,
+    (p) => p.x > cabin.x - 6 && p.x < cabin.x + 6 && p.z > cabin.z && p.z < cabin.z + 20,
   );
   assert.equal(blocking.length, 0);
 });
