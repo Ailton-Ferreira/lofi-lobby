@@ -1,9 +1,9 @@
 /* message wall: a cork board in a wooden frame, notes on paper, same night/glass HUD around it */
-#wall-prompt, #capy-prompt, #stone-prompt, #cat-prompt { position: fixed; z-index: 2; transform: translate(-50%, -100%); font: inherit; font-size: 11px; color: #F2F2F5;
+#wall-prompt, #capy-prompt, #stone-prompt, #cat-prompt, #lucario-prompt button { position: fixed; z-index: 2; transform: translate(-50%, -100%); font: inherit; font-size: 11px; color: #F2F2F5;
   background: rgba(10,11,16,.84); border: 1px solid rgba(255,201,90,.6); border-radius: 6px; padding: 6px 10px; cursor: pointer;
   opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; animation: wall-bob 1.6s ease-in-out infinite paused; }
 #wall-prompt.on, #capy-prompt.on, #stone-prompt.on, #cat-prompt.on { opacity: 1; pointer-events: auto; animation-play-state: running; }
-#wall-prompt kbd, #capy-prompt kbd, #stone-prompt kbd, #cat-prompt kbd { font: inherit; color: #1b1406; background: #ffc95a; border-radius: 3px; padding: 0 5px; margin-right: 4px; }
+#wall-prompt kbd, #capy-prompt kbd, #stone-prompt kbd, #cat-prompt kbd, #lucario-prompt kbd { font: inherit; color: #1b1406; background: #ffc95a; border-radius: 3px; padding: 0 5px; margin-right: 4px; }
 /* the bob moves with `translate` (only composited, no layout) and only runs while the prompt shows */
 @keyframes wall-bob { 50% { translate: 0 -4px; } }
 
@@ -217,3 +217,8 @@
   #wall .over .replies-modal { padding: 20px 14px 12px; max-height: 82vh; }
   #wall .over { padding: 12px; align-items: flex-start; padding-top: calc(12px + env(safe-area-inset-top)); } /* above the phone keyboard */
 }
+/* Lucario's two actions side by side: the row moves with him, the buttons are always on while it shows */
+#lucario-prompt button { position: static; transform: none; opacity: 1; pointer-events: auto; animation-play-state: running; }
+/* a writer's name opens their profile: looks like the name it was, underlines on hover */
+#wall .author { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+#wall .author:hover, #wall .author:focus-visible { text-decoration: underline; text-underline-offset: 2px; outline: none; }

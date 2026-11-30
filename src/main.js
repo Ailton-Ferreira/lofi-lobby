@@ -5056,7 +5056,14 @@ elInput.addEventListener("keydown", (e) => {
 });
 
 // ---- Message wall ----
-const wall = setupWall({ getName: () => NAME, getGender: () => GENDER, isAdmin: () => IS_ADMIN });
+const wall = setupWall({
+  getName: () => NAME,
+  getGender: () => GENDER,
+  isAdmin: () => IS_ADMIN,
+  getSession: githubSession, // a logged-in writer's notes carry their account (the room checks the session)
+  // a writer's name on the wall: their profile (an account's if they wrote it logged in, else their name and look)
+  openAuthor: ({ name, gender, n }) => social.openProfile(n, { name, gender }),
+});
 // accounts, profiles, friends and private chat
 const social = setupSocial({
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
@@ -5318,12 +5325,12 @@ function interactLucario(action){
 const lucarioPrompt=Object.assign(document.createElement("div"),{id:"lucario-prompt"});
 Object.assign(lucarioPrompt.style,{position:"fixed",transform:"translate(-50%,-100%)",zIndex:"4",display:"none",gap:"6px",whiteSpace:"nowrap"});
 const makeLucarioAction=(key,label,action)=>{
-  const button=Object.assign(capyPrompt.cloneNode(false),{id:"",type:"button"});
+  const button=Object.assign(document.createElement("button"),{type:"button"}); // styled as the other prompts (src/board.css)
   button.innerHTML=MOBILE?label:`<kbd>${key}</kbd> ${label}`;
   button.addEventListener("click",e=>{interactLucario(action);e.currentTarget.blur();});
   return button;
 };
-lucarioPrompt.append(makeLucarioAction("E","fazer carinho","pet"),makeLucarioAction("R","sentir aura","aura"));
+lucarioPrompt.append(makeLucarioAction("E","pet Lucario","pet"),makeLucarioAction("R","feel its aura","aura"));
 document.body.append(lucarioPrompt);
 function updateLucario(){
   if(sceneId!==HOME){lucario.mesh.visible=false;lucarioGroundShadow.visible=false;lucarioPrompt.style.display="none";return;}
@@ -6024,7 +6031,9 @@ function loop() {
   if (running && GENDER === "male") sprite.position.y -= 0.8;
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
   shadow.visible = mySeat < 0; // would float under the hanging feet
-  camAway += (camFit * camZoom - camAway) * (1 - Math.exp(-dt * 10));
+  // the Lago is a small map: zoomed out past the usual distance you'd see where it ends
+  const zoomHere = sceneId === HOME ? camZoom : Math.min(camZoom, 1);
+  camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
   camera.position.set(pos.x + slide.x, pos.y, pos.z + slide.z).addScaledVector(CAM_OFFSET, camAway);
   scene.fog.near = fogNear + CAM_DIST * (camAway - 1);
   scene.fog.far = fogFar + CAM_DIST * (camAway - 1);

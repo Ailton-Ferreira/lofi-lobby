@@ -127,7 +127,18 @@ function wallKey(create) {
   }
 }
 
-export function setupWall({ getName, getGender, isAdmin }) {
+export function setupWall({ getName, getGender, isAdmin, getSession = () => "", openAuthor = () => {} }) {
+  // a writer's name: a button that opens their profile (their account's, when they wrote it logged in)
+  const author = (tag, cls, entry) => {
+    const b = $(tag === "span" ? "button" : tag, cls + " author", entry.name || "someone");
+    b.type = "button";
+    b.title = "see " + (entry.name || "their") + "'s profile";
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openAuthor({ name: entry.name, gender: entry.gender === "female" ? "female" : "male", n: Number.isSafeInteger(entry.n) ? entry.n : -1 });
+    });
+    return b;
+  };
   const notes = new Map(); // id -> note (current view: all or author-filtered)
   const previewNotes = new Map(); // id -> note (unfiltered latest notes for the 3D corkboard)
   const cards = new Map(); // id -> its paper on the cork
@@ -213,7 +224,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
       <div class="replies-modal paper" role="dialog" aria-label="note replies">
         <i class="pin"></i>
         <div class="r-head">
-          <span class="who"></span>
+          <button type="button" class="who author"></button>
           <time></time>
           <button type="button" class="r-close" aria-label="close replies">✕</button>
         </div>
@@ -427,7 +438,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
     const time = $("time", "", ago(n.at) + (n.edited ? " · edited" : ""));
     time.dataset.at = n.at;
     if (n.edited) time.title = "edited " + ago(n.edited);
-    foot.append($("span", "who " + n.gender, n.name), time, replyButton(n.id), likeButton(n.id));
+    foot.append(author("span", "who " + n.gender, n), time, replyButton(n.id), likeButton(n.id));
     el.append($("i", "pin"), text, foot);
     // your own note: edit and delete. The admin can delete any note. Deleting always asks first
     if (n.mine || isAdmin()) {
@@ -550,7 +561,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
     const item = $("article", "r-item");
     item.dataset.replyId = r.id;
     const head = $("div", "r-item-head");
-    const who = $("span", "who " + (r.gender === "female" ? "female" : "male"), r.name);
+    const who = author("span", "who " + (r.gender === "female" ? "female" : "male"), r);
     const time = $("time", "", ago(r.at));
     time.title = new Date(r.at).toLocaleString();
     head.append(who, time);
@@ -595,7 +606,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
     if (!n) {
       repliesBox.dataset.color = "cream";
       headWho.hidden = true;
-      headWho.className = "who";
+      headWho.className = "who author";
       headWho.textContent = "";
       headTime.textContent = "";
       headTime.title = "";
@@ -606,8 +617,9 @@ export function setupWall({ getName, getGender, isAdmin }) {
     }
     repliesBox.dataset.color = n.color || "cream";
     headWho.hidden = false;
-    headWho.className = "who " + (n.gender === "female" ? "female" : "male");
+    headWho.className = "who author " + (n.gender === "female" ? "female" : "male");
     headWho.textContent = n.name;
+    headWho.onclick = (e) => (e.stopPropagation(), openAuthor({ name: n.name, gender: n.gender === "female" ? "female" : "male", n: Number.isSafeInteger(n.n) ? n.n : -1 }));
     headTime.textContent = ago(n.at) + (n.edited ? " · edited" : "");
     headTime.title = n.edited ? "edited " + ago(n.edited) : new Date(n.at).toLocaleString();
     repliesBox.querySelector(".r-orig").textContent = n.text;
@@ -726,7 +738,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
       const r = await fetch(`/api/notes/${noteId}/replies`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, name: getName(), gender: getGender(), key: wallKey(true) }),
+        body: JSON.stringify({ text, name: getName(), gender: getGender(), key: wallKey(true), ...(getSession() && { session: getSession() }) }),
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(body.error || "could not send reply");
@@ -1007,7 +1019,7 @@ export function setupWall({ getName, getGender, isAdmin }) {
       const r = await fetch("/api/notes" + (editing ? "/" + editing : ""), {
         method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, color, name: getName(), gender: getGender(), key: wallKey(true) }),
+        body: JSON.stringify({ text, color, name: getName(), gender: getGender(), key: wallKey(true), ...(!editing && getSession() && { session: getSession() }) }),
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(body.error || "could not pin it, try again");
