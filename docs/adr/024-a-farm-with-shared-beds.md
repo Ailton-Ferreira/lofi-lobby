@@ -30,5 +30,6 @@ The town has things to do alone (fishing) and in pairs (rock, paper, scissors), 
 ## Consequences
 
 - Clearing the browser's storage loses your claim on a bed; it frees itself as above.
+- Making the farm bigger (more room and more beds) is a wanted next step: the beds are a list in `src/farm-layout.js`, and the per-browser and per-IP limits should be looked at with it.
 - Harvesting gives nothing to keep yet. An inventory would be a decision of its own.
 - The bench at the west end of the road moved a few steps north, off the way.
