@@ -5,7 +5,7 @@ import { FISH_W, FISH_H, OUTLINE, SPECIES, speciesById, eligibleSpecies, pickCat
 test("every species has metadata and a valid, distinct 24x12 pixel grid with outline", () => {
   const signatures = new Set();
   for (const s of SPECIES) {
-    assert.ok(s.id && s.name && s.label, s.id);
+    assert.ok(s.id && s.name && s.label && s.clue, s.id);
     assert.equal(speciesById(s.id).id, s.id);
     const grid = fishGrid(s.id);
     assert.equal(grid.length, FISH_H, `${s.id} height`);
