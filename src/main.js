@@ -4769,6 +4769,9 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date
     mentionText(t, parts);
     // someone else named you: highlighted for you only
     if (mentionsMe(parts) && id !== myId && id !== "me") d.classList.add("mention");
+    // your own line: highlighted for you only, so you find it among the others
+    // (by this connection, or by your account for lines from before a reload)
+    if (id === myId || id === "me" || (n >= 0 && n === social.myAccount())) d.classList.add("mine");
   }
   // the name line: the name on the left, the time on the right
   const when = Object.assign(document.createElement("time"), { dateTime: new Date(at).toISOString(), textContent: chatTime(at) });

@@ -191,6 +191,8 @@
   /* mentions: "@name" in bold in that player's colour; a message that names you is highlighted (only for you) */
   :is(#msgs, #msgs-local) .m b.at, .bubble b.at { font-weight: 400; color: var(--name, #ffc95a); }
   :is(#msgs, #msgs-local) .m.mention { margin: 0 -8px; padding: 6px 8px 6px 6px; border-left: 2px solid #ffc95a; border-radius: 4px; background: rgba(255,201,90,.14); }
+  /* your own messages: a quiet blue tint and edge (only you see it), apart from a mention's yellow */
+  :is(#msgs, #msgs-local) .m.mine { margin: 0 -8px; padding: 6px 8px 6px 6px; border-left: 2px solid #8fb8ff; border-radius: 4px; background: rgba(143,184,255,.12); }
   .bubble.mention span { background: rgba(70,52,12,.92); box-shadow: inset 0 0 0 1px #ffc95a; }
   #at-list { display: flex; flex-direction: column; gap: 2px; margin: 0 16px -6px; padding: 6px; border-radius: 6px;
              background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.14); }
