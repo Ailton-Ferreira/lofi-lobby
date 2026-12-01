@@ -32,8 +32,9 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Key | Does |
 |---|---|
 | Arrows / WASD | walk (Shift runs) |
+| Click the ground | walk there, around what is in the way (hold Shift to run); a ring marks the spot · any move key stops it |
 | M or the speaker button | mute the radio for you |
-| Phone: drag anywhere | walk (push to the edge of the ring to run); **chat** button opens the chat |
+| Phone: drag anywhere | walk (push to the edge of the ring to run); a quick tap walks you to that spot; **chat** button opens the chat |
 | Enter | open the chat; it stays open after sending · Esc or Enter on an empty box goes back to walking |
 | @ in the chat | mention someone in the room (Tab or Enter picks the name); everyone reads it, but it is highlighted for them |
 | G | switch trainer |
