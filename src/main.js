@@ -80,6 +80,12 @@ window.trainerFrame = () => {
 // Any trainer's front frame, as a canvas of its own: the profile shows a player the way the town does
 // (their trainer and cap colour). One per look, drawn once.
 const looks = new Map();
+// The café (src/cafe.js), up here because the town can finish loading, and Christmas can start the
+// snow, before the rest of this file has run: its inside (built the first time you go in), its front
+// on the town's small house on the left, and whether you are under its roof (set by useWorld).
+let cafe = null;
+let cafeFront = null;
+let underRoof = false;
 function trainerLook(gender, cap) {
   const g = gender === "female" ? "female" : "male";
   const c = capOf(cap) ?? SHEET_CAP[g];
@@ -793,7 +799,8 @@ function dressTownForChristmas(root) {
     ray.set(new THREE.Vector3(x, y, z), new THREE.Vector3(0, 0, -1));
     return ray.intersectObjects(townMeshes, false)[0]?.point.z;
   };
-  houseLights = createHouseLights({ scene, houses: [...houses.values()], roofAt: topHeight, wallAt });
+  // in the town's group, so they go with the town when you go into another scene (the café, the lake)
+  houseLights = createHouseLights({ scene: lobbyRoot, houses: [...houses.values()], roofAt: topHeight, wallAt });
   whenChristmas((on) => houseLights.setOn(on));
   // the Christmas tree: the pine nearest that spot (the tallest part of it, in the village's trees)
   const pines = townMeshes
@@ -803,7 +810,7 @@ function dressTownForChristmas(root) {
   const nearest = Math.min(...pines.map((p) => p.d));
   const pine = pines.filter((p) => p.d < nearest + 1.5).sort((a, b) => b.box.max.y - a.box.max.y)[0];
   if (pine) {
-    christmasTree = createChristmasTree({ scene, tree: pine.o });
+    christmasTree = createChristmasTree({ scene: lobbyRoot, tree: pine.o });
     whenChristmas((on) => christmasTree.setOn(on));
   }
 }
@@ -5804,8 +5811,6 @@ function updateWallPrompt() {
 // again). The lake is built the first time you go there, and kept the same way. Each scene is
 // its own room on the server, so its chat and its players are its own.
 let lake = null;
-let cafe = null; // the café's inside (src/cafe.js), built the first time you go in
-let cafeFront = null; // its front on the town's small house on the left
 let townKit = null; // pieces of the town the lake reuses (its pine, its flower)
 let lobbyWorld = null; // the town's collision data, kept while you're elsewhere
 // the town finished loading (prepareTown): keep its collision data; if you're not there, step back out
@@ -5875,7 +5880,7 @@ function worldHere() {
 }
 // under a roof: no rain falls there
 function indoors() {
-  return sceneId === "cafe";
+  return underRoof;
 }
 // The small house on the left of the town becomes the café: its front, once the town is loaded
 // (prepareTown). Its menu board and plants are solid like the town's mailboxes.
@@ -5886,6 +5891,7 @@ function dressCafe() {
 }
 // draw and collide with that scene only
 function useWorld(id) {
+  underRoof = id === "cafe";
   waterMeshes.clear();
   edgeMeshes.clear();
   solidBoxes.length = 0;
