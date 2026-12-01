@@ -4699,7 +4699,10 @@ for (const list of unseenBelow.keys()) {
 }
 elNewMsgs.addEventListener("click", () => {
   const list = [elMsgs, elMsgsLocal].find((l) => !l.hidden);
-  if (list) list.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
+  if (!list) return;
+  list.scrollTop = list.scrollHeight;
+  unseenBelow.set(list, 0);
+  drawNewMsgs();
 });
 const chatTime = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const elInput = document.querySelector("#msg");
