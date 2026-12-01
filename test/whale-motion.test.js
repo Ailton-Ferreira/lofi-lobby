@@ -2,10 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AIR_MS, DEPTH, KNOCKS, SPLASH_U, iceAt, icePieces, jumpAt, planJump, poseAt, whalePhase } from "../src/whale-motion.js";
 import { BOUNDS, cellAt } from "../src/lake-layout.js";
+import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 
 const event = { at: 1_000, jumpAt: 4_000, until: 11_000 };
 const lake = (x, z) => cellAt(x, z) === "~";
-const pond = (x, z) => Math.abs(x) < 10.8 && Math.abs(z) < 4.8; // the town pond's size, less its rim
+const plan = pondPlan(TOWN_GRID);
+const pond = plan.wet;
 
 test("the same event gives everyone the same jump", () => {
   const e = { ...event, a: { x: -12, z: -8 } };
@@ -29,17 +31,22 @@ test("from any water of the lake, it leaves and lands on water and crosses only 
   assert.ok(spots > 500);
 });
 
-test("in the town pond it jumps from any bobber, even at the rim, and stays inside", () => {
-  for (let x = -11.5; x <= 11.5; x += 0.5)
-    for (let z = -5.5; z <= 5.5; z += 0.5) {
-      const { a, b, leap } = planJump({ at: 1_000, a: { x, z } }, pond);
-      assert.ok(leap >= 5 && pond(a.x, a.z) && pond(b.x, b.z), `${x}, ${z}`);
+test("in the town pond it jumps from any bobber, even at the rim, and never over land or the island", () => {
+  for (let x = plan.box.x0; x < plan.box.x1; x += 0.5)
+    for (let z = plan.box.z0; z < plan.box.z1; z += 0.5) {
+      if (!pond(x, z)) continue;
+      for (const at of [1_000, 1_007]) {
+        const { a, b, leap } = planJump({ at, a: { x, z } }, pond);
+        assert.ok(leap >= 5, `${x}, ${z}: ${leap}`);
+        for (let i = 0; i <= 12; i++) assert.ok(pond(a.x + ((b.x - a.x) * i) / 12, a.z + ((b.z - a.z) * i) / 12), `over land from ${x}, ${z}`);
+        for (const p of [a, b]) for (let k = 0; k < 8; k++) assert.ok(pond(p.x + Math.cos((k * Math.PI) / 4) * 2, p.z + Math.sin((k * Math.PI) / 4) * 2), `too close to land from ${x}, ${z}`);
+      }
     }
 });
 
 test("it doesn't always jump the same way", () => {
   const ways = new Set();
-  for (let at = 0; at < 70; at++) ways.add(Math.sign(planJump({ at, a: { x: 0, z: 0 } }, pond).dx));
+  for (let at = 0; at < 70; at++) ways.add(Math.sign(planJump({ at, a: { x: 0, z: 32 } }, pond).dx));
   assert.equal(ways.size, 2);
 });
 

@@ -1,4 +1,4 @@
-# ADR 023: Server-owned lake whale encounter
+# ADR 025: Server-owned lake whale encounter
 
 | | |
 |---|---|
@@ -13,7 +13,7 @@ A caught fish in the lake can trigger a whale jump. Every client in the lake mus
 ## Decision
 
 - The client marks a catch only when its normal bite flow pulls in a fish, while the server still has that player's line recorded as out.
-- The Room Durable Object accepts catch markers for an active line in either scene; the bobber must be on that scene's water (the lake's tiles, or the town pond's box) and within 9 units of its player. The line must also have been out for 55 s (the shortest focus is a minute), counted by the server; otherwise it only comes in, without a roll. That time is kept on the player and not in a rate bucket because the buckets are in memory, and an idle room sleeps and forgets them. Frozen pond catches also trigger the event. It rolls the 20% chance on the server.
+- The Room Durable Object accepts catch markers for an active line in either scene; the bobber must be on that scene's water (the lake's tiles, or the town pond's, [ADR 023](023-pond-in-the-middle-and-fair-terrace.md)) and within 9 units of its player. The line must also have been out for 55 s (the shortest focus is a minute), counted by the server; otherwise it only comes in, without a roll. That time is kept on the player and not in a rate bucket because the buckets are in memory, and an idle room sleeps and forgets them. Frozen pond catches also trigger the event. It rolls the 20% chance on the server.
 - The existing room work queue serializes successful rolls. The server checks and writes one short-lived `whale:<scene>` event per scene in Durable Object storage before broadcasting it to clients in the scene. While that lease is active, another catch cannot claim the whale.
 - The event carries one player ID, the bobber's point, and the shared start, jump, and end timestamps. New connections to that scene receive the event only while it is active.
 - The whole animation is worked out from that event and the room's clock. `src/whale-motion.js` (pure, tested) plans the jump and the timeline; `src/whale.js` draws it.

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cellAt, cx, cz } from "../src/lake-layout.js";
+import { POND, TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { LAKE_WHALE_CHANCE, LAKE_WHALE_LIFETIME_MS, LAKE_WHALE_PRE_JUMP_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "../worker/lake-whale.js";
 
 function fixture(initial = null) {
@@ -71,7 +72,9 @@ test("only a bobber on the scene's water, near its player, can call it", () => {
   assert.equal(cellAt(...catchSpot), "~");
   assert.equal(whaleCanHear("lago", catchSpot, near), true);
   assert.equal(whaleCanHear("lobby", [0, 28], { x: 0, z: 22.1 }), true, "cast from the north bank");
-  assert.equal(whaleCanHear("lobby", [8.7, 30], { x: 12.6, z: 30 }), true, "cast from the east bank");
+  assert.equal(whaleCanHear("lobby", [14, 45], { x: 18.5, z: 45 }), true, "cast from the east bank");
+  assert.equal(whaleCanHear("lobby", [POND.island.x, POND.island.z], { x: POND.island.x, z: POND.island.z }), false, "the island");
+  assert.equal(whaleCanHear("lobby", [-17, 26], { x: -17, z: 24 }), false, "a corner of the pond's box, on land");
   assert.equal(whaleCanHear("lobby", [400, 400], { x: 400, z: 400 }), false, "not the pond");
   assert.equal(whaleCanHear("lobby", [0, 0], { x: 0, z: 0 }), false, "dry land");
   assert.equal(whaleCanHear("lobby", [0, 28], { x: 0, z: 0 }), false, "too far from the player");
@@ -80,6 +83,14 @@ test("only a bobber on the scene's water, near its player, can call it", () => {
   assert.equal(whaleCanHear("elsewhere", [0, 28], { x: 0, z: 28 }), false, "another scene");
   for (const spot of [null, [], [1], [NaN, 28], [0, Infinity], ["0", "28"]]) assert.equal(whaleCanHear("lobby", spot, { x: 0, z: 22 }), false);
   assert.equal(whaleCanHear("lobby", [0, 28], {}), false, "a player without a position");
+});
+
+test("the whole town pond can call it", () => {
+  const pond = pondPlan(TOWN_GRID);
+  for (const k of pond.water) {
+    const [x, z] = pond.center(...k.split(",").map(Number));
+    assert.equal(whaleCanHear("lobby", [x, z], { x, z }), true, `${x}, ${z}`);
+  }
 });
 
 test("the sweep forgets what is over and keeps what is on", async () => {
