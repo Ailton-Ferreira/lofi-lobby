@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { needsCutout } from "./atlas-cutout.js";
-import { connectRadioToServer, receiveCommand, isMuted } from "./radio.js";
+import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
 import { createRps } from "./rps.js";
 import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
@@ -5068,8 +5068,11 @@ function unlockMentionAudio() {
 }
 addEventListener("pointerdown", unlockMentionAudio, { once: true });
 addEventListener("keydown", unlockMentionAudio, { once: true });
+function alertsMuted() {
+  try { return localStorage.getItem("alerts-muted") === "1"; } catch { return false; }
+}
 function playMentionPing() {
-  if (isMuted() || !mentionAudio) return;
+  if (alertsMuted() || !mentionAudio) return;
   try {
     if (mentionAudio.state === "suspended") mentionAudio.resume().catch(() => {});
     if (mentionAudio.state !== "running") return;
@@ -5999,6 +6002,7 @@ const fishing = createFishing({
   onChange: (target) => sendFish(target),
   context: () => ({ scene: sceneId, night: dayAmount < 0.35, raining: rainAmount >= 0.35 }),
   titlePrefix: () => (unreadMentions > 0 ? `(${unreadMentions}) ` : ""),
+  alertsMuted,
 });
 // tells the room your line is out (where the bobber is) or back in, so the others see it; the
 // timer stays yours. A function declaration: createFishing above may call it while it starts

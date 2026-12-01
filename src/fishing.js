@@ -136,8 +136,9 @@ const unlockAudio = () => {
  * @param {number} dur length (s)
  * @param {number} [vol]
  */
+let muteAlerts = () => false;
 function tone(freq, to, start, dur, vol = 0.18) {
-  if (!audio) return;
+  if (!audio || muteAlerts()) return;
   const t = audio.currentTime + start;
   const o = audio.createOscillator(),
     g = audio.createGain();
@@ -381,7 +382,8 @@ gl_Position.xy = (cell / uRes * 2.0 - 1.0) * gl_Position.w;`,
  * @param {(target: {x: number, y: number, z: number} | null) => void} [o.onChange] the line went out (where the bobber is) or came back in (null)
  * @param {() => {scene?: string, night?: boolean, raining?: boolean}} [o.context] current world context for picking a catch
  */
-export function createFishing({ scene, button, say, feetDepth, camera, shape, onChange, frozen, context = () => ({}), titlePrefix }) {
+export function createFishing({ scene, button, say, feetDepth, camera, shape, onChange, frozen, context = () => ({}), titlePrefix, alertsMuted = () => false }) {
+  muteAlerts = alertsMuted;
   let state = load("fishing", { phase: "idle" });
   if (state?.phase !== "out") state = { phase: "idle" };
   let confirmUntil = 0,
