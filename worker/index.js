@@ -13,6 +13,7 @@
 //                     { t: "emote", e }   (an emote over your head: e is its number in src/emote-list.js)
 //                     { t: "fish", on, x, z }   (your fishing line is out, the bobber at x, z; or back in)
 //                     { t: "cat", id }   (feed one of the town cats)
+//                     { t: "farm", action, plot, crop }   (plant, water or harvest a bed on the farm: see worker/farm.js)
 //                     { t: "github-start" }   (log in with GitHub: ask for a code to type at github.com/login/device)
 //                     { t: "github-poll" }   (has the player typed the code yet?)
 //                     { t: "github", session }   (on reconnect: the session a login gave this browser)
@@ -107,7 +108,8 @@ const MAX_PLAYERS = 100;
 // limits per IP, the wall and the radio are the same everywhere, which is why the scenes are not
 // separate objects.
 const roomOf = (p) => (ROOMS.includes(p?.room) ? p.room : HOME); // a socket from before scenes has none: the town
-const SCENE_SEATS = { lago: 14 }; // the swing, two benches and two picnic tables (src/lake-layout.js)
+// the lake: the swing, two benches and two picnic tables (src/lake-layout.js); the farm: two benches (src/farm-layout.js)
+const SCENE_SEATS = { lago: 14, fazenda: 4 };
 const seatsIn = (room) => (room === HOME ? MAX_SEATS : SCENE_SEATS[room] | 0);
 const TOWN_ONLY = ["capy", "cat", "ttt"]; // the capybara, cats and tic-tac-toe table live in the town (stones and fishing: any water)
 const MAX_BYTES = 1024;
@@ -169,7 +171,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], typing: [2, 0.4], "typing-stop": [10, 2], other: [10, 1] };
+const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -214,6 +216,7 @@ import { emoteIndex } from "../src/emote-list.js";
 import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQuery, cleanLines, pageNewNotes, pageTopNotes, renamedNotes, shownEntry, wallName } from "./notes.js";
 import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
+import { FARM, installFarm } from "./farm.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
@@ -873,7 +876,7 @@ export class Room {
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
     let type = "other";
-    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "emote" || m.t === "typing" || m.t === "typing-stop") type = m.t;
+    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "emote" || m.t === "farm" || m.t === "typing" || m.t === "typing-stop") type = m.t;
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
     else if (SOCIAL.includes(m.t)) type = "social";
@@ -929,6 +932,10 @@ export class Room {
       outOfThePond(); // before anyone sees them there
       say({ t: "joined", player: this.public(p) }, ws);
       await this.rememberName(p);
+      // after hello, so the room knows which beds are this browser's
+      if (room === FARM) await this.farmJoin(ws);
+    } else if (m.t === "farm") {
+      await this.farmMessage(ws, p, m);
     } else if (m.t === "gender") {
       p.gender = gender(m.gender);
       p.cap = cap(m.cap);
@@ -1690,6 +1697,7 @@ export class Room {
 
 installSocial(Room, { cleanText });
 installRps(Room, { roomOf });
+installFarm(Room, { roomOf });
 
 export default {
   // once a day: archive yesterday's numbers in the room's storage (see Room.archive)

@@ -46,12 +46,13 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | L or the gauge button | **L** toggles low graphics; the gauge button opens graphics settings (shadows, lighting fx, rain detail, ambient animations, 75% resolution, 30 fps cap on phones or always; only for you, remembered) |
 | B, or E (or a tap on the note) by the board | open the message wall: read the notes, like them and pin your own (most liked first, or newest) |
 | E (or a tap on the note) at the pond's edge, facing the water | fish: choose how many minutes to focus; when the time is up a fish bites and you have a minute to press E again and pull it in (everyone sees your line out; the timer is yours) |
+| E (or a tap on the prompt) by a bed on the farm | plant (then pick with 1 / 2 / 3), water, or harvest what you planted; the beds are everyone's and keep growing while you're away |
 | Mouse wheel, + / -, or a pinch on phones | zoom the camera in or out (remembered); the view also fits the window, so a phone held upright or a tall window shows more town |
 | Space | pause the music for you only |
 | Click a name (over a trainer or in the chat) | open that player's profile: their trainer, account number, medals, likes and links; like it (♥), add them as a friend or invite them to a private chat |
 | ✊ on a nearby player's profile, then 1 / 2 / 3 | challenge them to rock, paper, scissors (only the two of you see it); the loser can ask for a best of 3 |
 
-- There are two scenes: the town (`lobby`) and the lake (`lago`), reached by the path at the top of the town. Each has its own players, chat and seats; friends, private chat, the wall and the radio are the same in both. The server refuses any other scene name; the list is [`src/scenes.js`](src/scenes.js).
+- There are three scenes: the town (`lobby`), the lake (`lago`), reached by the path at the top of the town, and the farm (`fazenda`), at the west end of the road in front of the houses. Each has its own players, chat and seats; friends, private chat, the wall and the radio are the same in both. The server refuses any other scene name; the list is [`src/scenes.js`](src/scenes.js).
 - One character per browser: opening the game in another tab moves you there, and the older tab pauses with a **play here** button.
 - Accounts: press the GitHub button in the top card or **log in** on the start screen (or type `/github`) and type the code it shows at github.com/login/device. That is the only way to make an account. It gets a number in the order accounts were made, a profile with medals, a friends list and private chat (with friends, or with anyone who accepts your invitation): a tab in the chat panel that can be dragged out into a window. `/github out` logs out; the account stays.
 - Contributors: type `/github` in the chat and type the code it shows at github.com/login/device. The game learns your GitHub login and shows a badge with your merged pull requests (`/github out` forgets it). For a deploy of your own, create a GitHub OAuth App with "Enable Device Flow" on and put its Client ID in `GITHUB_CLIENT_ID` and your repository in `GITHUB_REPO` (`wrangler.toml`); no secret is needed.
@@ -87,6 +88,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Graphics quality | Client-side **settings panel** (`#quality`) and **L** preset toggle (`full` / `low` / `custom`), persisted in `localStorage`: dynamic shadows, lighting effects, rain particles, ambient animations, 75% resolution, and 30 fps cap | [ADR 020](docs/adr/020-client-side-graphics-quality.md) |
 | News (The Lobby Gazette) | A newsstand in the town opens a newspaper: every merged pull request with its author and banner (required by a CI check), and the top contributors with their badge and pull requests, read from GitHub with the contributor counts and kept in the room (`worker/news.js`, `src/news.js`); `GET /api/news`, fresh within 10 minutes, or at once with a signed GitHub webhook | [ADR 022](docs/adr/022-news-board.md) |
 | Town layout | The pond is cut into the town model's tile grid from a plan (`src/town-pond.js`), with an island; the town goes on south with copies of the model's own tiles, pines and flowers; the fair stands on a terrace below the pond | [ADR 023](docs/adr/023-pond-in-the-middle-and-fair-terrace.md) |
+| Farm | A third scene with twelve shared beds: a bed keeps only when it was planted and watered, and the clock says how it looks (`src/farm-rules.js`); the room checks who stands by it and keeps the beds in its storage (`worker/farm.js`) | [ADR 024](docs/adr/024-a-farm-with-shared-beds.md) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per connection | [SECURITY.md](SECURITY.md) |
 
 **Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
@@ -113,10 +115,15 @@ src/
   scenes.js         the scenes (= rooms) and their portals
   lake.js           the lake scene, built from the town's pieces
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
+  farm.js           the farm scene and its crops, built from the town's pieces
+  farm-layout.js    where the beds and everything else on the farm stand (pure, tested)
+  farm-rules.js     planting, watering, growth and harvest (pure, tested)
+  farm-ui.js        the farm's prompt and seed picker
   columns.js        which meshes stand over a point, for the height and water rays (tested)
 test/               unit tests (npm test)
 public/assets/      Twinleaf FBX model, textures and male/female trainer sheets
 worker/index.js     Worker (static assets + /ws routing) and the Room Durable Object
+worker/farm.js      the farm's beds in the room
 worker/rooms.js     which room a request is for
 worker/social.js    medals, friends and private chat (methods of the Room)
 worker/rps.js       rock, paper, scissors between two players (methods of the Room)
