@@ -9,6 +9,7 @@ import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, sc
 import { createQualityPanel } from "./quality-ui.js";
 import { createBoard, setupWall } from "./board.js";
 import { NEWS_NEAR, createNewsstand, setupNews } from "./news.js";
+import { MAIL_NEAR, mailFlag, setupMail } from "./mail.js";
 import { createFairSign } from "./fair-sign.js";
 import { createStones } from "./stones.js";
 import { createEmotes, createEmotePicker } from "./emotes.js";
@@ -405,6 +406,20 @@ manager.setURLModifier((url) =>
     ? TOWN.texture
     : url,
 );
+// The town's mailboxes (src/mail.js): each one opens your own box. A mailbox can be a few meshes (the post,
+// the box): pieces close together are one mailbox.
+const mailboxes = []; // { box: THREE.Box3, flag }
+let mailUnread = 0; // letters waiting in my box: the flags are up
+function addMailbox(b) {
+  const c = b.getCenter(new THREE.Vector3());
+  const near = mailboxes.find((m) => m.box.distanceToPoint(c) < 1.2);
+  if (near) near.box.union(b);
+  else mailboxes.push({ box: b.clone(), flag: null });
+}
+function mailFlagsUp(unread) {
+  mailUnread = unread;
+  for (const m of mailboxes) m.flag?.set(unread > 0);
+}
 // Prepares any town (local FBX or the original village): scale, collision, lamp posts.
 function prepareTown(fbx) {
     // normalize scale: town ~100 units wide
@@ -427,10 +442,14 @@ function prepareTown(fbx) {
     indexTownForRays();
     computePondBox();
     placeFair(); // before the lamps, benches and capybara look for open ground around it
+    for (const m of mailboxes.splice(0)) m.flag.root.removeFromParent();
     fbx.traverse((o) => {
       if (o.isMesh && /mailbox|sign|fence/i.test(o.name))
         solidBoxes.push(new THREE.Box3().setFromObject(o));
+      if (o.isMesh && /mailbox/i.test(o.name)) addMailbox(new THREE.Box3().setFromObject(o));
     });
+    for (const m of mailboxes) m.flag = mailFlag(lobbyRoot, m.box);
+    mailFlagsUp(mailUnread);
     fairSign.root.position.y = groundHeight(fairSign.posts[0].x, fairSign.posts[0].z);
     // nobody walks through it: the board comes down to knee height
     solidBoxes.push(new THREE.Box3(
@@ -4419,7 +4438,8 @@ function connect() {
     else if (m.t === "typing") showTyping(m.id);
     else if (m.t === "typing-stop") hideTyping(m.id);
     else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n, { at: m.at, scope: m.scope });
-    else if (social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
+    else if (m.t?.startsWith?.("mail-") && mail.onMessage(m)) {} // the mail (src/mail.js)
+    else if ((m.t === "account" && mail.onMessage(m)) || social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
     else if (rps.onMessage(m)) {} // rock, paper, scissors with someone nearby (src/rps.js)
     else if (m.t === "acct") {
       const o = others.get(m.id);
@@ -5326,6 +5346,49 @@ const news = setupNews({
   showPrs, // the contributor badge, as over a name
   onUnseen: (unseen) => (newsstand.marker.visible = unseen), // the gold marker over the stand
 });
+// the mail (src/mail.js): your own box at any mailbox in town; letters wait for you there
+const mail = setupMail({
+  send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
+  say: (text) => addToHistory("system", text),
+  myAccount: () => social.myAccount(),
+  login: () => startGithubLogin(),
+  online: () => [...others.values()].filter((o) => Number.isInteger(o.n) && o.n >= 0).map((o) => ({ n: o.n, name: o.name, color: o.color || "", online: true })),
+  friends: () => social.friendsList(),
+  openProfile: (n) => social.openProfile(n),
+  onUnread: (n) => {
+    mailFlagsUp(n);
+    mailBadge.classList.toggle("on", n > 0);
+    mailBadge.querySelector("b").textContent = n;
+    mailPrompt.querySelector(".n").textContent = n ? `${n} new` : "";
+  },
+});
+const mailBadge = document.querySelector("#mail-badge");
+const mailPrompt = Object.assign(document.createElement("button"), { id: "mail-prompt", type: "button" });
+mailPrompt.innerHTML = (MOBILE ? "tap to check your mail" : "<kbd>E</kbd> check your mail") + '<span class="n"></span>';
+mailPrompt.addEventListener("click", () => mail.show());
+document.body.append(mailPrompt);
+let nearMail = null; // the mailbox you stand by
+function findNearMail() {
+  nearMail = null;
+  if (sceneId !== HOME) return null;
+  let best = MAIL_NEAR;
+  for (const m of mailboxes) {
+    const d = m.box.distanceToPoint(_mailAt.set(pos.x, m.box.min.y + 0.1, pos.z));
+    if (d < best) (best = d), (nearMail = m);
+  }
+  return nearMail;
+}
+const _mailAt = new THREE.Vector3();
+function updateMail(dt) {
+  for (const m of mailboxes) m.flag?.update(dt);
+  const show = eNow === "mail";
+  mailPrompt.classList.toggle("on", show);
+  if (!show || !nearMail) return;
+  const b = nearMail.box;
+  _v.set((b.min.x + b.max.x) / 2, b.max.y + 1.6, (b.min.z + b.max.z) / 2).project(camera);
+  mailPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  mailPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 const newsPrompt = Object.assign(document.createElement("button"), { id: "news-prompt", type: "button" });
 newsPrompt.innerHTML = MOBILE ? "tap to read the news" : "<kbd>E</kbd> read the news";
 newsPrompt.addEventListener("click", () => news.show());
@@ -6076,15 +6139,16 @@ let eNow = null;
  * animal (unless a free table chair is closer), then the nearer of the pond's edge and the free seat.
  * Only that action's prompt shows.
  * @param {number} [seat] nearest free seat, if already known this frame
- * @returns {"fish" | "stand" | "wall" | "news" | "capy" | "cat" | "cast" | "sit" | null}
+ * @returns {"fish" | "stand" | "wall" | "news" | "mail" | "capy" | "cat" | "cast" | "sit" | null}
  */
 function eAction(seat = nearestFreeSeat()) {
-  if (gamePaused || wall.isOpen() || news.isOpen()) return null;
+  if (gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen()) return null;
   const p = fishing.phase();
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
   if (nearBoard()) return "wall";
   if (nearNewsstand()) return "news";
+  if (findNearMail()) return "mail";
   const animal = closestAnimal(isTttSeat(seat) ? seatDistance(seat) : Infinity);
   if (animal) return animal.kind;
   const spot = fishSpot();
@@ -6097,6 +6161,7 @@ function doE(action = eAction()) {
   else if (action === "cast") fishSpot() && fishing.choose(castHere);
   else if (action === "wall") wall.show();
   else if (action === "news") news.show();
+  else if (action === "mail") mail.show();
   else if (action === "capy") feedCapy();
   else if (action === "cat") feedCat(nearCat());
   else if (action === "lucario") interactLucario("pet");
@@ -6106,6 +6171,7 @@ addEventListener("keydown", (e) => {
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key.toLowerCase() !== "e") return;
   if (news.isOpen()) news.close(); // E opens the paper at the stand, and puts it down again
+  else if (mail.isOpen()) mail.hide();
   else doE();
 });
 const fishBtn = document.querySelector("#fish");
@@ -6161,7 +6227,7 @@ function updateFishing() {
 // until they clear it.
 const PROMPT_GAP = 4;
 function stackPrompts() {
-  const shown = [sitPrompt, wallPrompt, newsPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt].filter((el) =>
+  const shown = [sitPrompt, wallPrompt, newsPrompt, mailPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt].filter((el) =>
     el === sitPrompt ? !el.hidden : el.classList.contains("on"),
   );
   if (!shown.length) return;
@@ -6359,8 +6425,11 @@ function loop() {
   updateCoasterSign();
   updateWallPrompt();
   updateNewsPrompt();
+  updateMail(dt);
   updateStonePrompt();
   stackPrompts();
   requestAnimationFrame(loop);
 }
 loop();
+
+

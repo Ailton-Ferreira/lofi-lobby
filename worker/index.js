@@ -111,6 +111,7 @@ const SCENE_SEATS = { lago: 14 }; // the swing, two benches and two picnic table
 const seatsIn = (room) => (room === HOME ? MAX_SEATS : SCENE_SEATS[room] | 0);
 const TOWN_ONLY = ["capy", "cat", "ttt"]; // the capybara, cats and tic-tac-toe table live in the town (stones and fishing: any water)
 const MAX_BYTES = 1024;
+const MAIL_BYTES = 4096; // a letter (worker/mail.js): up to 800 characters, newlines and accents escaped
 const COORD_LIMIT = 500;
 const ADMIN_ATTEMPTS = 20; // per IP, then locked for ADMIN_LOCK_MS (the "other" rate limit already caps tries at ~1/s)
 const ADMIN_LOCK_MS = 60_000;
@@ -169,7 +170,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], typing: [2, 0.4], "typing-stop": [10, 2], other: [10, 1] };
+const RATES = { mail: [3, 1 / 20], pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], typing: [2, 0.4], "typing-stop": [10, 2], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -213,6 +214,7 @@ import { GLOBAL, HOME, ROOMS, historyKey, roomOfPath } from "./rooms.js";
 import { emoteIndex } from "../src/emote-list.js";
 import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQuery, cleanLines, pageNewNotes, pageTopNotes, renamedNotes, shownEntry, wallName } from "./notes.js";
 import { installSocial } from "./social.js";
+import { MAIL_TYPES, installMail } from "./mail.js";
 import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
@@ -861,10 +863,13 @@ export class Room {
   }
 
   async webSocketMessage(ws, raw) {
-    if (typeof raw !== "string" || raw.length > MAX_BYTES || (raw.length > MAX_BYTES / 3 && new TextEncoder().encode(raw).byteLength > MAX_BYTES)) return;
+    if (typeof raw !== "string" || raw.length > MAIL_BYTES) return;
+    const bytes = raw.length > MAX_BYTES / 3 ? new TextEncoder().encode(raw).byteLength : raw.length;
+    if (bytes > MAIL_BYTES) return;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== "object") return;
+    if (bytes > MAX_BYTES && m.t !== "mail-send") return; // only a letter is bigger than a chat line
     const p = ws.deserializeAttachment();
     if (!p) return;
     if (!p.joinedAt && m.t !== "hello") return;
@@ -877,6 +882,8 @@ export class Room {
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
     else if (SOCIAL.includes(m.t)) type = "social";
+    else if (m.t === "mail-send") type = "mail";
+    else if (MAIL_TYPES.includes(m.t)) type = "social";
     // the seat the room really has for this player, tagged with the request it answers
     const seatReply = (seat = p.seat ?? -1) => ws.send(JSON.stringify({ t: "seat", id: p.id, seat, n: Number.isSafeInteger(m.n) ? m.n : 0 }));
     if (!this.allowed(p, type)) {
@@ -1083,6 +1090,8 @@ export class Room {
       await this.rpsMessage(ws, p, m);
     } else if (m.t === "dm" || SOCIAL.includes(m.t)) {
       await this.socialMessage(ws, p, m);
+    } else if (MAIL_TYPES.includes(m.t)) {
+      await this.mailMessage(ws, p, m);
     } else if (m.t === "auth") {
       if (!(await this.isAdmin(ws, p, m.password))) return;
       // everyone sees who the admin is (badge over the name, colour in the chat)
@@ -1689,6 +1698,7 @@ export class Room {
 }
 
 installSocial(Room, { cleanText });
+installMail(Room, { cleanText });
 installRps(Room, { roomOf });
 
 export default {

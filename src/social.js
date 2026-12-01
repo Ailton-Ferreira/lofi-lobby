@@ -771,6 +771,8 @@ export function setupSocial(game) {
     sessionEnded,
     /** @returns {number} my account number, or -1 */
     myAccount: () => (account ? account.n : -1),
+    /** my friends: { n, name, color, online } (the mail offers them as people to write to) */
+    friendsList: () => (account ? friends.friends : []),
     openProfile,
     isOpen: () => !profile.hidden || !friendsCard.hidden,
   };
