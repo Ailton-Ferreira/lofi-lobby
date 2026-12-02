@@ -11,6 +11,7 @@
 - **Chat on either side**: the arrows button in the commands card moves the chat to the left (the other cards go to the right) and back. Remembered, on computers.
 
 ### Fixed
+- **Trainers cut in half, blocky stand-ins and black lines beside players**: when one download of a trainer sheet failed (a network blip while someone joined), your own trainer was cut from the wrong part of its sheet (black lines and half a trainer), every player of that gender who came in later was drawn as the blocky stand-in, and the stand-in's 4th walking step made everyone else cut past the end of the boy's 3-step sheet (black lines and slivers of another drawing). Now only the trainers that download hit use the stand-in, each step is counted on the sheet really drawn, and nothing lasts until the page is reloaded.
 - **Players standing in the pond after a deploy**: a spot saved before the town changed could be sent by a tab in the background (which had not checked it yet) or by a tab that loaded the old game again. The room now puts anyone who reports themselves inside the pond at the spawn, before the others see them, and a tab that keeps walking in the water is sent through a reload (at most once per IP every 5 minutes). Every tab also checks, on each connection and every 5 minutes, that it runs the build the site serves.
 
 ### Changed

@@ -91,14 +91,17 @@ function trainerLook(gender, cap) {
         done(cv);
       };
       const drawn = () => cut(generateOriginalTrainer(g, c), GRID); // no sheet: the trainer drawn in code
-      if (!sheetAvailable(g)) return drawn();
+      if (!SHEETS[g]) return drawn();
       const img = new Image();
       img.onload = () => {
         const t = { image: img, dispose() {} }; // removeBackground works on a texture: this stands in for one
         removeBackground(t, CROP[g], g, c);
         cut(t.image, CROP[g]);
       };
-      img.onerror = drawn;
+      img.onerror = () => {
+        looks.delete(g + c);
+        drawn();
+      };
       img.src = SHEETS[g];
     }));
   }
@@ -150,10 +153,6 @@ function recolorCap(d, width, gender, cap) {
         for (const [i, to] of paint) d.set(to, i); // after looking, so a painted pixel doesn't change its neighbours' answer
       }
 }
-// configured sheets that failed to load (missing file): use the original
-const failedSheets = new Set();
-const sheetAvailable = (g) => !!SHEETS[g] && !failedSheets.has(g);
-
 // Layout of the original trainers (4x4 grid)
 const GRID = {
   layout: "grid",
@@ -189,7 +188,7 @@ const CHARACTER = {
     return SHEETS[GENDER];
   },
   get cfg() {
-    return sheetAvailable(GENDER) ? CROP[GENDER] : GRID;
+    return sheetTex.userData.cfg;
   },
   get layout() {
     return this.cfg.layout;
@@ -3135,33 +3134,39 @@ function isFree(x, z, currentY, inTown = false) {
 // ---- Character (billboard sprite) ----
 // Without a configured sheet, uses an original trainer generated in pixel art.
 function createCharacterTexture(gender) {
-  const path = sheetAvailable(gender) ? SHEETS[gender] : null;
+  const ready = (t) => {
+    if (t !== sheetTex) return;
+    setFrame("down", 0);
+    dispatchEvent(new Event("trainer:look")); // the start screen's preview
+  };
+  const path = SHEETS[gender];
   if (path) {
     const t = texLoader.load(
       path,
       (t) => {
         t.magFilter = t.minFilter = THREE.NearestFilter;
         t.colorSpace = THREE.SRGBColorSpace;
-        removeBackground(t);
-        setFrame("down", 0);
-        dispatchEvent(new Event("trainer:look")); // the start screen's preview
+        removeBackground(t, CROP[gender], gender);
+        ready(t);
       },
       undefined,
       () => {
         // asset unavailable: fall back to the original trainer
-        failedSheets.add(gender);
-        if (gender === GENDER) applyGender(GENDER);
+        t.dispose(); // a different size from the sheet: a new texture on the GPU
+        t.image = generateOriginalTrainer(gender, myCap());
+        t.userData.cfg = GRID;
+        t.needsUpdate = true;
+        ready(t);
       },
     );
+    t.userData.cfg = CROP[gender];
     return t;
   }
   const t = new THREE.CanvasTexture(generateOriginalTrainer(gender, myCap()));
   t.magFilter = t.minFilter = THREE.NearestFilter;
   t.colorSpace = THREE.SRGBColorSpace;
-  queueMicrotask(() => {
-    setFrame("down", 0);
-    dispatchEvent(new Event("trainer:look"));
-  });
+  t.userData.cfg = GRID;
+  queueMicrotask(() => ready(t));
   return t;
 }
 let sheetTex = createCharacterTexture(GENDER);
@@ -3430,7 +3435,7 @@ function removeBackground(t, cfg = CHARACTER.cfg, gender = GENDER, cap = myCap()
 function setFrame(dir, step, running = false) {
   const img = sheetTex.image;
   if (!img || !img.width) return;
-  const cfg = running && SHEETS[GENDER] ? RUN_CROP[GENDER] : CHARACTER.cfg;
+  const cfg = running && CHARACTER.cfg === CROP[GENDER] ? RUN_CROP[GENDER] : CHARACTER.cfg;
   const { x, y, w, h } = framePos(cfg, dir, step);
   sheetTex.repeat.set(w / img.width, h / img.height);
   sheetTex.offset.set(x / img.width, 1 - (y + h) / img.height);
@@ -4219,7 +4224,7 @@ function createOther(p) {
   if (others.has(p.id)) removeOther(p.id);
   const g = p.gender === "female" ? "female" : "male";
   const cap = capOf(p.cap) ?? SHEET_CAP[g]; // none sent: the cap that trainer is drawn with (red cap, white beanie)
-  const available = sheetAvailable(g);
+  const available = !!SHEETS[g];
   const tex = available
     ? texLoader.load(
         SHEETS[g],
@@ -4229,7 +4234,6 @@ function createOther(p) {
         },
         undefined,
         () => {
-          failedSheets.add(g);
           o.cfg = GRID;
           tex.dispose(); // a different size from the sheet: a new texture on the GPU
           tex.image = generateOriginalTrainer(g, cap);
@@ -4657,7 +4661,8 @@ function updateOthers(dt) {
     // on the ground, facing the way they stood (walking or a bench gets them up)
     if (o.ground && (seat || o.step)) o.ground = false;
     const grounded = o.ground && setSitFrameTex(o.tex, o.dir);
-    if (!grounded) setFrameTex(o.tex, running ? RUN_CROP[o.gender] : o.cfg, seat ? seat.dir : o.dir, seat ? 0 : o.step);
+    const cfg = running ? RUN_CROP[o.gender] : o.cfg;
+    if (!grounded) setFrameTex(o.tex, cfg, seat ? seat.dir : o.dir, seat ? 0 : o.step % cfg.steps);
     m.userData.lift = running && o.gender === "male" ? 0.8 : 0; // the male run frames sit higher in their cell
     m.position.y -= m.userData.lift;
     // standing still: on the standing frame, a moment after the last step arrived
@@ -6320,7 +6325,7 @@ function loop() {
   slide.x = Math.abs(slide.x * k) < 0.01 ? 0 : slide.x * k;
   slide.z = Math.abs(slide.z * k) < 0.01 ? 0 : slide.z * k;
   sprite.position.set(pos.x + slide.x, pos.y, pos.z + slide.z);
-  if (running && GENDER === "male") sprite.position.y -= 0.8;
+  if (running && GENDER === "male" && CHARACTER.cfg === CROP.male) sprite.position.y -= 0.8;
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
   shadow.visible = mySeat < 0; // would float under the hanging feet
   const zoomHere = zoomNow(); // the same in every scene
