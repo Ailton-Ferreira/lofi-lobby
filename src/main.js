@@ -1621,8 +1621,8 @@ function applyLook(look) {
   if (indoorLook) {
     scene.background.set("#120b08");
     scene.fog.color.copy(scene.background);
-    scene.fog.near = 60;
-    scene.fog.far = 160;
+    scene.fog.near = 85;
+    scene.fog.far = 200;
     skyLight.color.set("#ffe6c8");
     skyLight.groundColor.set("#362013");
     skyLight.intensity = Math.max(0.65, look.skyIntensity * 0.72);
@@ -5837,10 +5837,10 @@ let lake = null;
 let cabin = null;
 const CABIN_DOOR_RETURN = lakeLayout().cabin.door;
 const CABIN_OCCLUDE_BOXES = CABIN_INTERIOR.obstacles
-  .filter((o) => o.id === "sofa-main" || o.id === "sofa-side" || o.id === "hearth" || o.id === "tv-stand")
+  .filter((o) => o.id === "sofa-main" || o.id === "sofa-side" || o.id === "hearth" || o.id === "tv-stand" || o.id === "coffee-table")
   .map((o) => new THREE.Box3(
     new THREE.Vector3(o.x - o.w / 2, 0, o.z - o.d / 2),
-    new THREE.Vector3(o.x + o.w / 2, o.id === "hearth" ? 6 : 2.8, o.z + o.d / 2),
+    new THREE.Vector3(o.x + o.w / 2, o.id === "hearth" ? 6 : o.id === "coffee-table" ? 1.7 : 2.8, o.z + o.d / 2),
   ));
 let townKit = null; // pieces of the town the lake reuses (its pine, its flower)
 let lobbyWorld = null; // the town's collision data, kept while you're elsewhere
@@ -6392,10 +6392,13 @@ function loop() {
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
   shadow.visible = mySeat < 0; // would float under the hanging feet
   if (sceneId === "cabana") {
-    const cx = THREE.MathUtils.clamp((pos.x + slide.x) * 0.45, -4.5, 4.5);
-    const cz = THREE.MathUtils.clamp((pos.z + slide.z) * 0.45, -3, 3.5);
-    camera.position.set(cx, pos.y + 22, cz + 24);
-    camera.lookAt(cx, pos.y + 1.4, cz - 0.8);
+    const zoomHere = zoomNow();
+    camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
+    const cx = THREE.MathUtils.clamp((pos.x + slide.x) * 0.65, -10.5, 10.5);
+    const cz = THREE.MathUtils.clamp((pos.z + slide.z) * 0.65, -7.5, 8.5);
+    const dist = Math.max(0.75, Math.min(1.4, camAway));
+    camera.position.set(cx, pos.y + 30 * dist, cz + 33 * dist);
+    camera.lookAt(cx, pos.y + 1.4, cz - 1.0);
   } else {
     const zoomHere = zoomNow(); // the same in every scene
     camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));

@@ -23,7 +23,7 @@ export const SCENES = {
   },
   cabana: {
     name: "Cabana do Lago",
-    spawn: { x: 0, z: 6.3 },
+    spawn: { x: 0, z: 11.2 },
     indoor: true,
     portals: [], // entered & exited via E at the wooden cabin door
   },

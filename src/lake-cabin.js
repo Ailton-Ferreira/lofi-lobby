@@ -456,12 +456,12 @@ export function createCabinInterior() {
   const own = [];
   const keep = (x) => (own.push(x), x);
 
-  const { w, d, wallH } = CABIN_INTERIOR; // 22 x 17, wallH 8.6
+  const { w, d, wallH } = CABIN_INTERIOR; // 36 x 28, wallH 11.2
 
-  const floorTex = keep(woodPlankTexture({ base: "#9f6c40", light: "#b98454", dark: "#7a4d28", seam: "#4f2e15", plankH: 8, repeatX: 7, repeatY: 6 }));
-  const wallTex = keep(woodPlankTexture({ base: "#8b5832", light: "#a66d42", dark: "#663d1e", seam: "#3e220e", plankH: 8, repeatX: 6, repeatY: 3 }));
-  const barkTex = keep(barkLogTexture({ repeatX: 1, repeatY: 3 }));
-  const stoneTex = keep(stoneTexture({ repeatX: 2, repeatY: 3 }));
+  const floorTex = keep(woodPlankTexture({ base: "#9f6c40", light: "#b98454", dark: "#7a4d28", seam: "#4f2e15", plankH: 8, repeatX: 11, repeatY: 9 }));
+  const wallTex = keep(woodPlankTexture({ base: "#8b5832", light: "#a66d42", dark: "#663d1e", seam: "#3e220e", plankH: 8, repeatX: 10, repeatY: 4 }));
+  const barkTex = keep(barkLogTexture({ repeatX: 1, repeatY: 4 }));
+  const stoneTex = keep(stoneTexture({ repeatX: 2, repeatY: 4 }));
   const rugTex = keep(wovenRugTexture());
   const flameTex = keep(flameTexture());
   const paintTex = keep(paintingTexture());
@@ -520,74 +520,74 @@ export function createCabinInterior() {
   group.add(makeBox(own, 0.5, 0.45, d + 0.4, matBark, -w / 2 + 0.15, wallH - 0.15, 0));
   group.add(makeBox(own, 0.5, 0.45, d + 0.4, matBark, w / 2 - 0.15, wallH - 0.15, 0));
 
-  // Wide lakeside window on the back-left wall (-4.4, 4.6, -d/2)
-  const winX = -4.2;
-  const winZ = -d / 2 + 0.22;
-  group.add(makeBox(own, 5.2, 3.1, 0.3, matBark, winX, 4.8, winZ));
-  group.add(makeBox(own, 4.6, 2.5, 0.34, matSky, winX, 4.8, winZ + 0.03, 0, 0, 0, false));
+  // Wide lakeside window on the back-left wall
+  const winX = -7.2;
+  const winZ = -d / 2 + 0.25;
+  group.add(makeBox(own, 7.6, 4.0, 0.34, matBark, winX, 6.2, winZ));
+  group.add(makeBox(own, 6.9, 3.3, 0.38, matSky, winX, 6.2, winZ + 0.03, 0, 0, 0, false));
   // Window muntins (cross bars) & wooden sill
-  group.add(makeBox(own, 0.18, 2.6, 0.4, matBark, winX, 4.8, winZ + 0.06));
-  group.add(makeBox(own, 4.7, 0.18, 0.4, matBark, winX, 4.8, winZ + 0.06));
-  group.add(makeBox(own, 5.5, 0.24, 0.65, matBark, winX, 3.2, winZ + 0.18));
+  group.add(makeBox(own, 0.22, 3.4, 0.44, matBark, winX, 6.2, winZ + 0.07));
+  group.add(makeBox(own, 7.0, 0.22, 0.44, matBark, winX, 6.2, winZ + 0.07));
+  group.add(makeBox(own, 8.0, 0.28, 0.78, matBark, winX, 4.15, winZ + 0.2));
 
   // Wooden wall shelf & pixel-art painting on the east wall
-  const eastX = w / 2 - 0.28;
-  group.add(makeBox(own, 0.22, 2.3, 3.4, matPaint, eastX, 5.1, -1.2));
-  group.add(makeBox(own, 0.9, 0.22, 4.2, matBark, eastX - 0.35, 4.7, 3.5));
+  const eastX = w / 2 - 0.3;
+  group.add(makeBox(own, 0.24, 3.0, 4.6, matPaint, eastX, 6.2, -1.8));
+  group.add(makeBox(own, 1.1, 0.26, 5.4, matBark, eastX - 0.42, 5.6, 5.8));
   // Little books on the shelf
-  group.add(makeBox(own, 0.5, 0.85, 0.25, matRed, eastX - 0.35, 5.24, 2.3));
-  group.add(makeBox(own, 0.5, 0.72, 0.22, matBlue, eastX - 0.35, 5.17, 2.6));
-  group.add(makeBox(own, 0.5, 0.8, 0.24, matYellow, eastX - 0.35, 5.21, 2.9));
+  group.add(makeBox(own, 0.6, 1.05, 0.3, matRed, eastX - 0.42, 6.25, 4.2));
+  group.add(makeBox(own, 0.6, 0.9, 0.28, matBlue, eastX - 0.42, 6.18, 4.6));
+  group.add(makeBox(own, 0.6, 1.0, 0.3, matYellow, eastX - 0.42, 6.23, 5.0));
   // Tiny potted plant on shelf
-  group.add(makeBox(own, 0.48, 0.45, 0.48, matPillowRust, eastX - 0.35, 5.04, 4.4));
-  group.add(makeBox(own, 0.68, 0.55, 0.68, matGreen, eastX - 0.35, 5.5, 4.4));
+  group.add(makeBox(own, 0.58, 0.54, 0.58, matPillowRust, eastX - 0.42, 6.0, 7.0));
+  group.add(makeBox(own, 0.82, 0.68, 0.82, matGreen, eastX - 0.42, 6.56, 7.0));
 
-  // Cozy central woven rug (spans hearth, coffee table, sofas, and floor console)
-  group.add(makeBox(own, 11.4, 0.06, 8.6, matRug, 0.6, 0.03, -0.4, 0, 0, 0, false));
+  // Cozy central woven rug (spans hearth lounge, coffee table, sofas, and floor console)
+  group.add(makeBox(own, 19.0, 0.06, 14.0, matRug, 0.4, 0.03, -1.2, 0, 0, 0, false));
 
   // South exit doorway mat
-  group.add(makeBox(own, 3.2, 0.07, 1.5, matDoorMat, 0, 0.035, 7.2, 0, 0, 0, false));
+  group.add(makeBox(own, 4.4, 0.07, 2.0, matDoorMat, 0, 0.035, 12.2, 0, 0, 0, false));
 
   // Corner indoor potted tree (north-west corner)
-  group.add(makeBox(own, 1.25, 1.15, 1.25, matPillowRust, -8.5, 0.58, -6.2));
-  group.add(makeBox(own, 0.34, 1.9, 0.34, matBark, -8.5, 1.9, -6.2));
-  group.add(makeBox(own, 1.8, 1.4, 1.8, matGreen, -8.5, 3.2, -6.2));
-  group.add(makeBox(own, 1.2, 1.0, 1.2, matSofaCloth, -8.5, 4.1, -6.2));
+  group.add(makeBox(own, 1.5, 1.4, 1.5, matPillowRust, -15.2, 0.7, -11.2));
+  group.add(makeBox(own, 0.42, 2.3, 0.42, matBark, -15.2, 2.3, -11.2));
+  group.add(makeBox(own, 2.2, 1.7, 2.2, matGreen, -15.2, 3.9, -11.2));
+  group.add(makeBox(own, 1.5, 1.2, 1.5, matSofaCloth, -15.2, 5.0, -11.2));
 
-  // ---- FOGUEIRA / LAREIRA RÚSTICA (West wall, x = -8.6, z = -2.0) ----
+  // ---- FOGUEIRA / LAREIRA RÚSTICA (West wall, x = -15.4, z = -2.6) ----
   const hearth = new THREE.Group();
-  hearth.position.set(-8.6, 0, -2.0);
+  hearth.position.set(-15.4, 0, -2.6);
   // Raised cobblestone hearth pad
-  hearth.add(makeBox(own, 3.2, 0.42, 4.8, matStone, 0, 0.21, 0));
+  hearth.add(makeBox(own, 3.8, 0.48, 5.8, matStone, 0, 0.24, 0));
   // Stone firebox sides, back, and chimney breast up to the ceiling
-  hearth.add(makeBox(own, 1.9, 3.3, 0.9, matStone, -0.5, 1.85, -1.75));
-  hearth.add(makeBox(own, 1.9, 3.3, 0.9, matStone, -0.5, 1.85, 1.75));
-  hearth.add(makeBox(own, 0.9, 3.5, 3.2, matStone, -1.15, 1.95, 0));
-  hearth.add(makeBox(own, 2.0, 5.2, 3.8, matStone, -0.55, 6.0, 0));
+  hearth.add(makeBox(own, 2.3, 3.8, 1.1, matStone, -0.58, 2.14, -2.15));
+  hearth.add(makeBox(own, 2.3, 3.8, 1.1, matStone, -0.58, 2.14, 2.15));
+  hearth.add(makeBox(own, 1.05, 4.0, 3.9, matStone, -1.35, 2.24, 0));
+  hearth.add(makeBox(own, 2.4, 7.2, 4.6, matStone, -0.65, 7.6, 0));
   // Heavy wooden mantel shelf over the fireplace
-  hearth.add(makeBox(own, 2.35, 0.38, 4.7, matBark, -0.32, 3.6, 0));
+  hearth.add(makeBox(own, 2.8, 0.44, 5.6, matBark, -0.35, 4.2, 0));
   // Tiny warm candles on the mantel
-  hearth.add(makeBox(own, 0.24, 0.55, 0.24, matPillowCream, 0.4, 4.06, -1.4));
-  hearth.add(makeBox(own, 0.24, 0.38, 0.24, matPillowCream, 0.45, 3.98, -1.0));
-  hearth.add(makeBox(own, 0.24, 0.48, 0.24, matPillowCream, 0.4, 4.03, 1.3));
+  hearth.add(makeBox(own, 0.28, 0.65, 0.28, matPillowCream, 0.78, 4.74, -1.7));
+  hearth.add(makeBox(own, 0.28, 0.46, 0.28, matPillowCream, 0.82, 4.65, -1.2));
+  hearth.add(makeBox(own, 0.28, 0.58, 0.28, matPillowCream, 0.78, 4.71, 1.6));
   // Glowing charcoal bed + crossed firewood logs
-  hearth.add(makeBox(own, 1.2, 0.22, 2.0, matCharcoal, 0.05, 0.52, 0));
-  hearth.add(makeBox(own, 0.95, 0.16, 1.55, matEmber, 0.15, 0.58, 0, 0, 0, 0, false));
-  const fLogGeo = keep(new THREE.CylinderGeometry(0.22, 0.24, 1.9, 6));
+  hearth.add(makeBox(own, 1.45, 0.25, 2.4, matCharcoal, 0.08, 0.6, 0));
+  hearth.add(makeBox(own, 1.15, 0.18, 1.9, matEmber, 0.18, 0.68, 0, 0, 0, 0, false));
+  const fLogGeo = keep(new THREE.CylinderGeometry(0.26, 0.28, 2.3, 6));
   const log1 = new THREE.Mesh(fLogGeo, matBark);
-  log1.position.set(0.2, 0.85, 0);
+  log1.position.set(0.24, 1.0, 0);
   log1.rotation.set(0.75, 0.3, 0.2);
   const log2 = new THREE.Mesh(fLogGeo, matBark);
-  log2.position.set(0.15, 0.85, 0.1);
+  log2.position.set(0.18, 1.0, 0.12);
   log2.rotation.set(-0.78, -0.25, -0.18);
   hearth.add(log1, log2);
 
   // Layered animated pixel-art flames
   const flames = [];
-  const flameGeo = keep(new THREE.PlaneGeometry(1.65, 1.85));
+  const flameGeo = keep(new THREE.PlaneGeometry(2.0, 2.25));
   for (let i = 0; i < 3; i++) {
     const f = new THREE.Mesh(flameGeo, matFlame);
-    f.position.set(0.22 + (i - 1) * 0.12, 1.55, (i - 1) * 0.45);
+    f.position.set(0.26 + (i - 1) * 0.14, 1.85, (i - 1) * 0.55);
     f.rotation.y = Math.PI / 2 + (i - 1) * 0.45;
     f.userData.phase = i * 2.1;
     hearth.add(f);
@@ -595,26 +595,26 @@ export function createCabinInterior() {
   }
   // Rising glowing ember sparks
   const sparks = [];
-  const sparkGeo = keep(new THREE.BoxGeometry(0.14, 0.14, 0.14));
+  const sparkGeo = keep(new THREE.BoxGeometry(0.16, 0.16, 0.16));
   for (let i = 0; i < 8; i++) {
     const sp = new THREE.Mesh(sparkGeo, matSpark);
     sp.userData.phase = i / 8;
-    sp.userData.zOff = ((i * 7) % 10 - 5) * 0.14;
+    sp.userData.zOff = ((i * 7) % 10 - 5) * 0.17;
     hearth.add(sp);
     sparks.push(sp);
   }
   // Warm flickering fireplace light!
-  const fireLight = new THREE.PointLight("#ff8533", 28, 26, 1.4);
-  fireLight.position.set(1.2, 1.9, 0);
+  const fireLight = new THREE.PointLight("#ff8533", 36, 38, 1.3);
+  fireLight.position.set(1.5, 2.2, 0);
   hearth.add(fireLight);
   group.add(hearth);
 
   // Firewood stack beside the hearth
-  const stackGeo = keep(new THREE.CylinderGeometry(0.22, 0.22, 1.6, 6).rotateZ(Math.PI / 2));
+  const stackGeo = keep(new THREE.CylinderGeometry(0.26, 0.26, 1.9, 6).rotateZ(Math.PI / 2));
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 3 - (row === 2 ? 1 : 0); col++) {
       const l = new THREE.Mesh(stackGeo, matBark);
-      l.position.set(-9.0, 0.22 + row * 0.38, 1.5 + col * 0.46 + (row === 2 ? 0.23 : 0));
+      l.position.set(-16.0, 0.26 + row * 0.45, 2.95 + col * 0.56 + (row === 2 ? 0.28 : 0));
       l.castShadow = l.receiveShadow = true;
       group.add(l);
     }
@@ -623,177 +623,180 @@ export function createCabinInterior() {
   // ---- SOFÁS DE MADEIRA + ALMOFADAS ----
   function buildSofa({ width, clothMat, pillows }) {
     const s = new THREE.Group();
-    const depth = 2.25;
-    const seatY = 1.15;
+    const depth = 2.65;
+    const seatY = 1.2;
     // Sturdy wooden legs & base frame
-    for (const lx of [-width / 2 + 0.3, width / 2 - 0.3]) {
-      for (const lz of [-depth / 2 + 0.25, depth / 2 - 0.25]) {
-        s.add(makeBox(own, 0.32, 0.65, 0.32, matSofaWood, lx, 0.32, lz));
+    for (const lx of [-width / 2 + 0.35, width / 2 - 0.35]) {
+      for (const lz of [-depth / 2 + 0.28, depth / 2 - 0.28]) {
+        s.add(makeBox(own, 0.36, 0.68, 0.36, matSofaWood, lx, 0.34, lz));
       }
     }
-    s.add(makeBox(own, width, 0.35, depth, matSofaWood, 0, 0.72, 0));
+    s.add(makeBox(own, width, 0.38, depth, matSofaWood, 0, 0.74, 0));
     // Wooden side armrests with upholstered tops
     for (const side of [-1, 1]) {
-      s.add(makeBox(own, 0.45, 1.35, depth, matSofaWood, side * (width / 2 - 0.22), 1.35, 0));
-      s.add(makeBox(own, 0.52, 0.26, depth + 0.08, clothMat, side * (width / 2 - 0.22), 2.08, 0));
+      s.add(makeBox(own, 0.52, 1.45, depth, matSofaWood, side * (width / 2 - 0.26), 1.42, 0));
+      s.add(makeBox(own, 0.6, 0.28, depth + 0.08, clothMat, side * (width / 2 - 0.26), 2.2, 0));
     }
     // Plush seat cushions (divided cleanly into segments)
-    const innerW = width - 0.98;
-    const segs = width > 5.5 ? 3 : 2;
+    const innerW = width - 1.12;
+    const segs = width > 7.0 ? 3 : 2;
     const segW = innerW / segs - 0.08;
     for (let i = 0; i < segs; i++) {
       const sx = -innerW / 2 + (i + 0.5) * (innerW / segs);
-      s.add(makeBox(own, segW, 0.55, depth - 0.35, clothMat, sx, seatY, 0.1));
+      s.add(makeBox(own, segW, 0.58, depth - 0.38, clothMat, sx, seatY, 0.12));
       // Backrest cushion (slightly angled)
-      s.add(makeBox(own, segW, 1.45, 0.55, clothMat, sx, seatY + 0.9, -depth / 2 + 0.42, -0.14, 0, 0));
+      s.add(makeBox(own, segW, 1.55, 0.6, clothMat, sx, seatY + 0.96, -depth / 2 + 0.46, -0.14, 0, 0));
     }
     // Wooden back rail
-    s.add(makeBox(own, width, 1.55, 0.26, matSofaWood, 0, seatY + 0.75, -depth / 2 + 0.12));
+    s.add(makeBox(own, width, 1.65, 0.28, matSofaWood, 0, seatY + 0.8, -depth / 2 + 0.14));
     // Decorative pillows
     for (const [px, py, pz, ry, rz, pMat] of pillows) {
-      s.add(makeBox(own, 0.85, 0.75, 0.36, pMat, px, py, pz, -0.18, ry, rz));
+      s.add(makeBox(own, 0.96, 0.84, 0.4, pMat, px, py, pz, -0.18, ry, rz));
     }
     return s;
   }
 
   // Main 3-seater sofa (facing UP toward the TV & floor console!)
   const sofaMain = buildSofa({
-    width: 6.8,
+    width: 8.4,
     clothMat: matSofaCloth,
     pillows: [
-      [-2.35, 1.78, -0.42, 0.32, 0.12, matPillowGold],
-      [2.35, 1.78, -0.42, -0.35, -0.1, matPillowCream],
-      [0.2, 1.72, -0.46, 0.08, 0.04, matPillowRust],
+      [-2.95, 1.88, -0.48, 0.32, 0.12, matPillowGold],
+      [2.95, 1.88, -0.48, -0.35, -0.1, matPillowCream],
+      [0.25, 1.82, -0.52, 0.08, 0.04, matPillowRust],
     ],
   });
-  sofaMain.position.set(2.6, 0, 3.1);
+  sofaMain.position.set(5.2, 0, 3.8);
   sofaMain.rotation.y = Math.PI; // back toward south, seat facing north (-Z) toward TV!
   group.add(sofaMain);
 
   // Side 2-seater loveseat (along east wall, facing LEFT toward hearth & rug!)
   const sofaSide = buildSofa({
-    width: 5.0,
+    width: 6.2,
     clothMat: matSofaCloth2,
     pillows: [
-      [-1.55, 1.76, -0.42, 0.28, 0.1, matPillowCream],
-      [1.5, 1.76, -0.42, -0.3, -0.08, matPillowTeal],
+      [-1.95, 1.86, -0.48, 0.28, 0.1, matPillowCream],
+      [1.9, 1.86, -0.48, -0.3, -0.08, matPillowTeal],
     ],
   });
-  sofaSide.position.set(8.1, 0, -1.2);
+  sofaSide.position.set(14.6, 0, -1.8);
   sofaSide.rotation.y = -Math.PI / 2; // seat facing west (-X) toward the hearth!
   group.add(sofaSide);
 
   // Low rustic wooden coffee table with two mugs & an open book
   const table = new THREE.Group();
-  table.position.set(-2.4, 0, -1.6);
-  table.add(makeBox(own, 3.1, 0.22, 1.9, matFloor, 0, 1.05, 0));
-  for (const lx of [-1.25, 1.25]) {
-    for (const lz of [-0.7, 0.7]) table.add(makeBox(own, 0.24, 1.0, 0.24, matBark, lx, 0.5, lz));
+  table.position.set(-6.8, 0, -2.2);
+  table.add(makeBox(own, 4.0, 0.26, 2.4, matFloor, 0, 1.15, 0));
+  for (const lx of [-1.6, 1.6]) {
+    for (const lz of [-0.9, 0.9]) table.add(makeBox(own, 0.28, 1.1, 0.28, matBark, lx, 0.55, lz));
   }
   // Coffee mugs & book on the table
-  table.add(makeBox(own, 0.34, 0.38, 0.34, matPillowCream, -0.85, 1.35, 0.25));
-  table.add(makeBox(own, 0.34, 0.38, 0.34, matPillowGold, -0.35, 1.35, -0.35));
-  table.add(makeBox(own, 0.85, 0.14, 0.65, matBlue, 0.65, 1.23, 0.1, 0, 0.22, 0));
-  table.add(makeBox(own, 0.78, 0.12, 0.58, matPillowCream, 0.65, 1.26, 0.1, 0, 0.22, 0));
+  table.add(makeBox(own, 0.4, 0.44, 0.4, matPillowCream, -1.1, 1.5, 0.32));
+  table.add(makeBox(own, 0.4, 0.44, 0.4, matPillowGold, -0.45, 1.5, -0.42));
+  table.add(makeBox(own, 1.05, 0.16, 0.78, matBlue, 0.85, 1.36, 0.12, 0, 0.22, 0));
+  table.add(makeBox(own, 0.96, 0.14, 0.7, matPillowCream, 0.85, 1.4, 0.12, 0, 0.22, 0));
   group.add(table);
 
-  // ---- TV RETRÔ CRT + RACK DE MADEIRA (North wall, x = 2.8, z = -6.3) ----
+  // ---- TV RETRÔ CRT + RACK DE MADEIRA (North wall, x = 5.2, z = -11.6) ----
   const tvArea = new THREE.Group();
-  tvArea.position.set(2.8, 0, -6.3);
+  tvArea.position.set(5.2, 0, -11.6);
   // Low wooden media rack
-  tvArea.add(makeBox(own, 5.2, 0.24, 2.2, matFloor, 0, 1.42, 0));
-  tvArea.add(makeBox(own, 4.9, 0.18, 1.95, matFloor, 0, 0.55, 0));
-  for (const lx of [-2.35, 2.35]) {
-    for (const lz of [-0.9, 0.9]) tvArea.add(makeBox(own, 0.26, 1.35, 0.26, matBark, lx, 0.68, lz));
+  tvArea.add(makeBox(own, 6.4, 0.28, 2.6, matFloor, 0, 1.6, 0));
+  tvArea.add(makeBox(own, 6.0, 0.2, 2.3, matFloor, 0, 0.62, 0));
+  for (const lx of [-2.9, 2.9]) {
+    for (const lz of [-1.05, 1.05]) tvArea.add(makeBox(own, 0.3, 1.55, 0.3, matBark, lx, 0.78, lz));
   }
   // VHS tapes / books tucked on the lower rack shelf
-  tvArea.add(makeBox(own, 0.9, 0.24, 0.7, matRed, -1.4, 0.76, 0.2, 0, 0.1, 0));
-  tvArea.add(makeBox(own, 0.9, 0.24, 0.7, matBlue, -1.35, 1.0, 0.15, 0, -0.05, 0));
-  tvArea.add(makeBox(own, 0.9, 0.24, 0.7, matGreen, 1.45, 0.76, 0.1, 0, -0.15, 0));
+  tvArea.add(makeBox(own, 1.05, 0.28, 0.82, matRed, -1.75, 0.86, 0.25, 0, 0.1, 0));
+  tvArea.add(makeBox(own, 1.05, 0.28, 0.82, matBlue, -1.7, 1.14, 0.2, 0, -0.05, 0));
+  tvArea.add(makeBox(own, 1.05, 0.28, 0.82, matGreen, 1.8, 0.86, 0.15, 0, -0.15, 0));
 
   // Classic chunky retro CRT Television
-  tvArea.add(makeBox(own, 3.3, 2.6, 2.1, matDark, 0, 2.84, -0.05));
-  tvArea.add(makeBox(own, 2.4, 1.85, 0.8, matMidGray, 0, 2.82, -1.15)); // CRT tube bulge at back
+  tvArea.add(makeBox(own, 4.0, 3.1, 2.5, matDark, 0, 3.3, -0.06));
+  tvArea.add(makeBox(own, 2.9, 2.2, 0.95, matMidGray, 0, 3.28, -1.35)); // CRT tube bulge at back
   // Front bezel & glowing animated pixel screen
-  tvArea.add(makeBox(own, 3.4, 2.7, 0.18, matMidGray, 0, 2.84, 0.96));
-  const screenMesh = new THREE.Mesh(keep(new THREE.PlaneGeometry(2.35, 1.85)), matTvScreen);
-  screenMesh.position.set(-0.28, 2.9, 1.08);
+  tvArea.add(makeBox(own, 4.1, 3.2, 0.2, matMidGray, 0, 3.3, 1.14));
+  const screenMesh = new THREE.Mesh(keep(new THREE.PlaneGeometry(2.85, 2.25)), matTvScreen);
+  screenMesh.position.set(-0.34, 3.36, 1.27);
   tvArea.add(screenMesh);
   // Retro channel dials & speaker grille on right side of TV front
-  tvArea.add(makeBox(own, 0.42, 0.42, 0.16, matDark, 1.28, 3.45, 1.06));
-  tvArea.add(makeBox(own, 0.42, 0.42, 0.16, matDark, 1.28, 2.85, 1.06));
-  tvArea.add(makeBox(own, 0.48, 0.65, 0.12, matCharcoal, 1.28, 2.1, 1.05));
+  tvArea.add(makeBox(own, 0.5, 0.5, 0.18, matDark, 1.54, 4.0, 1.25));
+  tvArea.add(makeBox(own, 0.5, 0.5, 0.18, matDark, 1.54, 3.28, 1.25));
+  tvArea.add(makeBox(own, 0.56, 0.78, 0.14, matCharcoal, 1.54, 2.4, 1.24));
   // Rabbit-ear V antennas on top of the TV!
-  tvArea.add(makeBox(own, 0.65, 0.2, 0.55, matMidGray, 0, 4.24, 0));
-  tvArea.add(makeBox(own, 0.08, 1.45, 0.08, matConsole, -0.45, 4.85, 0, 0, 0, 0.45));
-  tvArea.add(makeBox(own, 0.08, 1.45, 0.08, matConsole, 0.45, 4.85, 0, 0, 0, -0.45));
+  tvArea.add(makeBox(own, 0.78, 0.24, 0.65, matMidGray, 0, 4.96, 0));
+  tvArea.add(makeBox(own, 0.09, 1.75, 0.09, matConsole, -0.54, 5.7, 0, 0, 0, 0.45));
+  tvArea.add(makeBox(own, 0.09, 1.75, 0.09, matConsole, 0.54, 5.7, 0, 0, 0, -0.45));
 
   // Soft retro screen glow light on the floor & console
-  const tvLight = new THREE.PointLight("#7ca8ff", 9, 13, 1.6);
-  tvLight.position.set(0, 2.8, 2.1);
+  const tvLight = new THREE.PointLight("#7ca8ff", 12, 18, 1.5);
+  tvLight.position.set(0, 3.3, 2.6);
   tvArea.add(tvLight);
   group.add(tvArea);
 
-  // ---- CONSOLE DE VIDEOGAME NO CHÃO + 2 CONTROLES + CARTUCHOS (x = 2.8, z = -3.5) ----
+  // ---- CONSOLE DE VIDEOGAME NO CHÃO + 2 CONTROLES + CARTUCHOS (x = 5.2, z = -7.2) ----
   const consoleGroup = new THREE.Group();
-  consoleGroup.position.set(2.8, 0.06, -3.5);
+  consoleGroup.position.set(5.2, 0.06, -7.2);
   // Retro 16-bit console body (SNES-inspired pixel silhouette)
-  consoleGroup.add(makeBox(own, 1.85, 0.42, 1.45, matConsole, 0, 0.21, 0));
-  consoleGroup.add(makeBox(own, 1.55, 0.14, 1.15, matMidGray, 0, 0.45, -0.05));
+  consoleGroup.add(makeBox(own, 2.1, 0.48, 1.65, matConsole, 0, 0.24, 0));
+  consoleGroup.add(makeBox(own, 1.75, 0.16, 1.3, matMidGray, 0, 0.51, -0.05));
   // Purple power/reset switches & glowing red power LED
-  consoleGroup.add(makeBox(own, 0.26, 0.14, 0.34, matPurple, -0.48, 0.5, 0.32));
-  consoleGroup.add(makeBox(own, 0.26, 0.14, 0.34, matPurple, 0.48, 0.5, 0.32));
-  consoleGroup.add(makeBox(own, 0.12, 0.1, 0.12, matRed, -0.74, 0.44, 0.55, 0, 0, 0, false));
+  consoleGroup.add(makeBox(own, 0.3, 0.16, 0.38, matPurple, -0.55, 0.56, 0.36));
+  consoleGroup.add(makeBox(own, 0.3, 0.16, 0.38, matPurple, 0.55, 0.56, 0.36));
+  consoleGroup.add(makeBox(own, 0.14, 0.12, 0.14, matRed, -0.84, 0.5, 0.62, 0, 0, 0, false));
   // Game cartridge plugged vertically into the slot!
-  consoleGroup.add(makeBox(own, 0.95, 0.55, 0.22, matMidGray, 0, 0.72, -0.22));
-  consoleGroup.add(makeBox(own, 0.72, 0.34, 0.24, matYellow, 0, 0.76, -0.22));
+  consoleGroup.add(makeBox(own, 1.08, 0.62, 0.25, matMidGray, 0, 0.82, -0.25));
+  consoleGroup.add(makeBox(own, 0.82, 0.38, 0.27, matYellow, 0, 0.86, -0.25));
   // AV cable running back from console to the TV rack
-  consoleGroup.add(makeBox(own, 0.09, 0.07, 1.9, matDark, 0.18, 0.05, -1.65));
+  consoleGroup.add(makeBox(own, 0.1, 0.08, 3.1, matDark, 0.2, 0.05, -2.25));
 
   // Two retro gamepads resting on the rug/floor with cords to the console!
   function buildController(x, z, rotY) {
     const pad = new THREE.Group();
     pad.position.set(x, 0.08, z);
     pad.rotation.y = rotY;
-    pad.add(makeBox(own, 0.88, 0.14, 0.46, matConsole, 0, 0, 0));
-    pad.add(makeBox(own, 0.24, 0.06, 0.08, matDark, -0.24, 0.08, 0));
-    pad.add(makeBox(own, 0.08, 0.06, 0.24, matDark, -0.24, 0.08, 0));
-    pad.add(makeBox(own, 0.1, 0.06, 0.1, matPurple, 0.28, 0.08, -0.07));
-    pad.add(makeBox(own, 0.1, 0.06, 0.1, matRed, 0.18, 0.08, 0.07));
-    pad.add(makeBox(own, 0.1, 0.06, 0.1, matBlue, 0.34, 0.08, 0.04));
+    pad.add(makeBox(own, 0.98, 0.16, 0.52, matConsole, 0, 0, 0));
+    pad.add(makeBox(own, 0.27, 0.07, 0.09, matDark, -0.27, 0.09, 0));
+    pad.add(makeBox(own, 0.09, 0.07, 0.27, matDark, -0.27, 0.09, 0));
+    pad.add(makeBox(own, 0.11, 0.07, 0.11, matPurple, 0.31, 0.09, -0.08));
+    pad.add(makeBox(own, 0.11, 0.07, 0.11, matRed, 0.2, 0.09, 0.08));
+    pad.add(makeBox(own, 0.11, 0.07, 0.11, matBlue, 0.38, 0.09, 0.04));
     return pad;
   }
-  consoleGroup.add(buildController(-1.25, 1.35, 0.28));
-  consoleGroup.add(buildController(1.25, 1.4, -0.34));
-  // Controller cords curving from front ports to each gamepad
-  consoleGroup.add(makeBox(own, 0.07, 0.05, 0.75, matDark, -0.45, 0.04, 1.05, 0, -0.35, 0));
-  consoleGroup.add(makeBox(own, 0.07, 0.05, 0.75, matDark, -0.9, 0.04, 1.25, 0, -0.8, 0));
-  consoleGroup.add(makeBox(own, 0.07, 0.05, 0.75, matDark, 0.45, 0.04, 1.05, 0, 0.35, 0));
-  consoleGroup.add(makeBox(own, 0.07, 0.05, 0.75, matDark, 0.9, 0.04, 1.28, 0, 0.78, 0));
+  consoleGroup.add(buildController(-1.6, 1.85, 0.28));
+  consoleGroup.add(buildController(1.6, 1.9, -0.34));
+  // Controller cords curving end-to-end from front ports to each gamepad
+  consoleGroup.add(makeBox(own, 0.08, 0.05, 0.74, matDark, -0.65, 0.04, 1.1, 0, -0.69, 0));
+  consoleGroup.add(makeBox(own, 0.08, 0.05, 0.8, matDark, -1.22, 0.04, 1.59, 0, -1.01, 0));
+  consoleGroup.add(makeBox(own, 0.08, 0.05, 0.74, matDark, 0.65, 0.04, 1.11, 0, 0.67, 0));
+  consoleGroup.add(makeBox(own, 0.08, 0.05, 0.8, matDark, 1.22, 0.04, 1.62, 0, 0.99, 0));
 
   // Stack of colorful game cartridge boxes on the floor next to the console
-  consoleGroup.add(makeBox(own, 0.75, 0.18, 0.95, matRed, -1.65, 0.09, -0.25, 0, 0.18, 0));
-  consoleGroup.add(makeBox(own, 0.75, 0.18, 0.95, matBlue, -1.6, 0.27, -0.2, 0, -0.1, 0));
-  consoleGroup.add(makeBox(own, 0.75, 0.18, 0.95, matGreen, -1.62, 0.45, -0.22, 0, 0.25, 0));
+  consoleGroup.add(makeBox(own, 0.85, 0.2, 1.05, matRed, -1.95, 0.1, -0.3, 0, 0.18, 0));
+  consoleGroup.add(makeBox(own, 0.85, 0.2, 1.05, matBlue, -1.9, 0.3, -0.24, 0, -0.1, 0));
+  consoleGroup.add(makeBox(own, 0.85, 0.2, 1.05, matGreen, -1.92, 0.5, -0.27, 0, 0.25, 0));
 
   group.add(consoleGroup);
 
   // Two plush floor cushions right behind the controllers (sit spots for gaming on the floor!)
-  group.add(makeBox(own, 1.6, 0.36, 1.45, matPillowGold, 1.5, 0.21, -0.6, 0, 0.12, 0));
-  group.add(makeBox(own, 1.6, 0.36, 1.45, matPillowTeal, 4.1, 0.21, -0.6, 0, -0.15, 0));
+  group.add(makeBox(own, 1.9, 0.4, 1.7, matPillowGold, 3.4, 0.22, -3.2, 0, 0.12, 0));
+  group.add(makeBox(own, 1.9, 0.4, 1.7, matPillowTeal, 7.0, 0.22, -3.2, 0, -0.15, 0));
 
-  // Warm ambient ceiling lamp glow + subtle right-side fill so both sofas read warmly at night
-  const roomLight = new THREE.PointLight("#ffd6a3", 15, 36, 1.15);
-  roomLight.position.set(2.2, 7.4, 1.8);
+  // Warm ambient ceiling lamp glow + subtle lounge fill so the larger cabin reads warmly at night
+  const roomLight = new THREE.PointLight("#ffd6a3", 22, 54, 1.1);
+  roomLight.position.set(1.5, 9.8, 1.5);
   group.add(roomLight);
+  const loungeFill = new THREE.PointLight("#ffd8a8", 10, 34, 1.2);
+  loungeFill.position.set(-7.5, 9.2, 5.5);
+  group.add(loungeFill);
 
   let lastTvTick = -1;
   return {
     group,
     update(t, night = 0.7) {
       // Flickering hearth flames & warm light
-      const flicker = Math.sin(t * 11) * 2.2 + Math.sin(t * 19.3) * 1.4;
-      fireLight.intensity = 25 + night * 8 + flicker;
+      const flicker = Math.sin(t * 11) * 2.8 + Math.sin(t * 19.3) * 1.8;
+      fireLight.intensity = 32 + night * 10 + flicker;
       for (const f of flames) {
         const ph = t * 8.5 + f.userData.phase;
         f.scale.set(0.92 + Math.sin(ph) * 0.14, 0.9 + Math.cos(ph * 1.3) * 0.18, 1);
@@ -801,9 +804,9 @@ export function createCabinInterior() {
       for (const sp of sparks) {
         const p = (t * 0.65 + sp.userData.phase) % 1;
         sp.position.set(
-          0.25 + Math.sin(t * 5 + sp.userData.phase * 12) * 0.18,
-          1.2 + p * 2.1,
-          sp.userData.zOff + Math.cos(t * 3 + sp.userData.phase * 8) * 0.12,
+          0.3 + Math.sin(t * 5 + sp.userData.phase * 12) * 0.22,
+          1.4 + p * 2.5,
+          sp.userData.zOff + Math.cos(t * 3 + sp.userData.phase * 8) * 0.15,
         );
         sp.scale.setScalar(1 - p * 0.7);
       }
@@ -813,7 +816,7 @@ export function createCabinInterior() {
         lastTvTick = tick;
         tvScreen.drawFrame(t);
       }
-      tvLight.intensity = 7 + night * 4 + Math.sin(t * 4) * 0.8;
+      tvLight.intensity = 10 + night * 5 + Math.sin(t * 4) * 0.9;
       // Back window reflects day vs starry night sky
       matSky.color.setHex(night > 0.5 ? 0x162244 : 0x7cb9e8);
     },

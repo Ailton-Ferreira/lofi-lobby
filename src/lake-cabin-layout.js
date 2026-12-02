@@ -14,37 +14,37 @@ export const CABIN_EXTERIOR = {
 };
 
 export const CABIN_INTERIOR = {
-  w: 22,
-  d: 17,
-  wallH: 8.6,
+  w: 36,
+  d: 28,
+  wallH: 11.2,
   // Walkable rectangle inside the cabin walls
-  bounds: { minX: -9.8, maxX: 9.8, minZ: -7.1, maxZ: 7.4 },
+  bounds: { minX: -16.6, maxX: 16.6, minZ: -12.4, maxZ: 12.6 },
   // Where players spawn when entering and where "press E to leave" triggers
-  entry: { x: 0, z: 6.3, dir: "up" },
-  exitRange: 2.8,
+  entry: { x: 0, z: 11.2, dir: "up" },
+  exitRange: 3.4,
   // Solid furniture collision boxes (centered at x, z with width w and depth d)
   obstacles: [
-    { id: "hearth", x: -8.6, z: -2.0, w: 3.2, d: 4.8 },
-    { id: "firewood", x: -8.8, z: 2.2, w: 2.0, d: 2.2 },
-    { id: "tv-stand", x: 2.8, z: -6.3, w: 5.2, d: 2.4 },
-    { id: "console", x: 2.8, z: -3.5, w: 2.0, d: 1.5 },
-    { id: "coffee-table", x: -2.4, z: -1.6, w: 3.2, d: 2.0 },
-    { id: "sofa-main", x: 2.6, z: 3.1, w: 6.8, d: 2.4 },
-    { id: "sofa-side", x: 8.1, z: -1.2, w: 2.4, d: 5.2 },
-    { id: "plant-corner", x: -8.5, z: -6.2, w: 1.8, d: 1.8 },
+    { id: "hearth", x: -15.4, z: -2.6, w: 3.8, d: 5.8 },
+    { id: "firewood", x: -15.8, z: 3.6, w: 2.4, d: 2.8 },
+    { id: "tv-stand", x: 5.2, z: -11.6, w: 6.4, d: 2.8 },
+    { id: "console", x: 4.5, z: -7.2, w: 3.6, d: 1.8 },
+    { id: "coffee-table", x: -6.8, z: -2.2, w: 4.2, d: 2.6 },
+    { id: "sofa-main", x: 5.2, z: 3.8, w: 8.4, d: 2.8 },
+    { id: "sofa-side", x: 14.6, z: -1.8, w: 2.8, d: 6.4 },
+    { id: "plant-corner", x: -15.2, z: -11.2, w: 2.2, d: 2.2 },
   ],
   // Sit spots inside the cabin: main sofa (3), side sofa (2), and 2 floor cushions by the console
   seats: [
     // Main wooden sofa facing the TV & console
-    { id: "sofa-main-l", x: 0.6, y: 1.0, z: 2.7, dir: "up" },
-    { id: "sofa-main-c", x: 2.6, y: 1.0, z: 2.7, dir: "up" },
-    { id: "sofa-main-r", x: 4.6, y: 1.0, z: 2.7, dir: "up" },
+    { id: "sofa-main-l", x: 2.8, y: 1.05, z: 3.3, dir: "up" },
+    { id: "sofa-main-c", x: 5.2, y: 1.05, z: 3.3, dir: "up" },
+    { id: "sofa-main-r", x: 7.6, y: 1.05, z: 3.3, dir: "up" },
     // Side loveseat facing the hearth & rug
-    { id: "sofa-side-n", x: 7.5, y: 1.0, z: -2.2, dir: "left" },
-    { id: "sofa-side-s", x: 7.5, y: 1.0, z: -0.2, dir: "left" },
+    { id: "sofa-side-n", x: 13.9, y: 1.05, z: -3.0, dir: "left" },
+    { id: "sofa-side-s", x: 13.9, y: 1.05, z: -0.6, dir: "left" },
     // Floor cushions right in front of the game console
-    { id: "cushion-p1", x: 1.5, y: 0.35, z: -0.6, dir: "up" },
-    { id: "cushion-p2", x: 4.1, y: 0.35, z: -0.6, dir: "up" },
+    { id: "cushion-p1", x: 3.4, y: 0.38, z: -3.2, dir: "up" },
+    { id: "cushion-p2", x: 7.0, y: 0.38, z: -3.2, dir: "up" },
   ],
 };
 
