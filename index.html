@@ -308,15 +308,21 @@
   }
   #my-colors { margin-top: 8px; gap: 5px; }
   #my-colors[hidden] { display: none; }
-  /* trainer and cap, always in the top card: a male/female switch, and beside it the cap you wear.
-     Clicking the cap shows the other colours; picking one folds them away again */
+  /* trainer and cap, always in the top card: a trainer picker button, and beside it the cap you wear.
+     Clicking the trainer opens the roster grid; clicking the cap shows the other colours */
   #my-look { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
   #my-look small { font-size: 10px; margin-left: 4px; }
-  #my-gender { display: flex; padding: 2px; font: inherit; font-size: 10px; color: #C4C6D4; background: rgba(0,0,0,.4); cursor: pointer;
+  #my-gender { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; font: inherit; font-size: 10px; color: #C4C6D4; background: rgba(0,0,0,.4); cursor: pointer;
                border: 1px solid rgba(255,255,255,.16); border-radius: 12px; }
-  #my-gender span { padding: 2px 8px; border-radius: 10px; }
-  #my-gender span.on { color: #1b1406; background: #ffc95a; }
+  #my-gender .tag-name { padding: 2px 8px; border-radius: 10px; color: #1b1406; background: #ffc95a; }
   #my-gender:hover { border-color: #ffc95a; }
+  #my-trainers { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
+  #my-trainers[hidden] { display: none; }
+  #my-trainers button { display: grid; place-items: center; padding: 3px; font: inherit;
+                        background: rgba(0,0,0,.38); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; cursor: pointer; }
+  #my-trainers button:hover { border-color: rgba(255,255,255,.5); }
+  #my-trainers button.on { border-color: #ffc95a; background: rgba(255,201,90,.12); }
+  #my-trainers canvas { width: 26px; height: 26px; image-rendering: pixelated; }
   #my-caps.collapsed button:not(.on) { display: none; }
   #my-caps.collapsed button.on { outline: 0; }
   /* a cap colour is drawn as a little cap (dome and brim), so it is never taken for a name colour (a dot) */
@@ -324,6 +330,7 @@
   .caps button, #enter .caps button { position: relative; width: 22px; height: 16px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 4px; }
   .caps button::before { content: ""; position: absolute; left: 2px; top: 2px; width: 13px; height: 10px; border-radius: 7px 7px 1px 1px; background: var(--c); }
   .caps button::after { content: ""; position: absolute; left: 2px; top: 10px; width: 18px; height: 3px; border-radius: 1px 2px 2px 1px; background: var(--c); filter: brightness(.75); }
+  .caps button.cap-orig::before { border: 1px dashed rgba(255,255,255,.6); box-sizing: border-box; }
   .caps button.on { outline: 2px solid #F2F2F5; outline-offset: 2px; }
   .caps button:hover, #enter .caps button:hover { outline: 2px solid rgba(255,255,255,.5); outline-offset: 2px; }
   .colors { display: flex; gap: 8px; }
@@ -331,9 +338,10 @@
                           background: var(--c); background-clip: padding-box; }
   .colors button:hover, #enter .colors button:hover { border-color: rgba(255,255,255,.5); }
   .colors button.on, #enter .colors button.on { border-color: #F2F2F5; }
-  #enter .genders { display: flex; gap: 10px; }
-  #enter .genders button { font-size: 14px; padding: 10px 18px; }
-  #enter .genders button.on { border-color: #ffc95a; color: #ffc95a; }
+  #enter .genders { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 380px; }
+  #enter .genders button { display: grid; place-items: center; width: 44px; height: 44px; padding: 4px; }
+  #enter .genders button canvas { width: 32px; height: 32px; image-rendering: pixelated; }
+  #enter .genders button.on { border-color: #ffc95a; background: rgba(255,201,90,.12); }
   #enter .look { display: flex; align-items: center; gap: 16px; }
   #trainer-preview { width: 80px; height: 80px; image-rendering: pixelated; background: rgba(255,255,255,.05);
                      border: 1px solid rgba(255,255,255,.14); border-radius: 8px; }
@@ -411,10 +419,11 @@
   <div class="me">you: <button id="my-name" title="change name"></button> ✎ <button id="my-color" type="button" title="change name colour" aria-label="change name colour"></button></div>
   <div class="colors" id="my-colors" role="radiogroup" aria-label="name colour" hidden></div>
   <div id="my-look">
-    <button id="my-gender" type="button" role="switch" aria-label="trainer"><span data-g="male">male</span><span data-g="female">female</span></button>
+    <button id="my-gender" type="button" aria-expanded="false" aria-label="choose trainer"></button>
     <small>cap</small>
     <div class="caps collapsed" id="my-caps" role="radiogroup" aria-label="cap colour"></div>
   </div>
+  <div id="my-trainers" role="radiogroup" aria-label="trainer" hidden></div>
   <div class="hud-tools" id="account">
     <button id="account-btn" type="button" aria-label="log in"></button>
     <button id="friends-btn" type="button" aria-label="friends" hidden></button>
@@ -485,10 +494,7 @@
       <input id="enter-name" maxlength="16" autocomplete="off" spellcheck="false" /></label>
     <div class="colors" id="name-colors" role="radiogroup" aria-label="name colour"></div>
     <small>choose your trainer</small>
-    <div class="genders">
-      <button type="button" data-gender="male">male</button>
-      <button type="button" data-gender="female">female</button>
-    </div>
+    <div class="genders" id="enter-genders" role="radiogroup" aria-label="choose your trainer"></div>
     <!-- your trainer as it will look, and the cap colour (same for every trainer) -->
     <div class="look">
       <canvas id="trainer-preview" width="32" height="32" aria-hidden="true"></canvas>
@@ -503,6 +509,7 @@
 </div>
 <script type="module">
   import { startRadio, pauseRadio, resumeRadio, admin, isMuted, setMuted, getVolume, setVolume } from "/src/radio.js";
+  import { TRAINERS, normalizeTrainer, trainerMeta } from "/src/trainers.js";
   // mute: only for you; the radio keeps running in sync, so unmuting lands on the same second as everyone
   const muteBtn = document.querySelector("#mute");
   const SPEAKER = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/>';
@@ -580,47 +587,128 @@
     const action = e.target.closest("button")?.dataset.action;
     if (action) admin[action]();
   });
-  // trainer choice: mark the saved one and apply on click
-  const genderButtons = [...document.querySelectorAll("[data-gender]")];
-  let saved = "male";
-  try { saved = localStorage.getItem("gender") === "female" ? "female" : "male"; } catch {}
-  const mark = (g) => genderButtons.forEach((b) => b.classList.toggle("on", b.dataset.gender === g));
-  // the top card has the same choice as a switch
+  // trainer choice: build the start screen grid & HUD selector from TRAINERS, mark the saved one
+  const enterGenders = document.querySelector("#enter-genders");
+  const myTrainers = document.querySelector("#my-trainers");
   const genderSwitch = document.querySelector("#my-gender");
-  const savedGender = () => { try { return localStorage.getItem("gender") === "female" ? "female" : "male"; } catch { return "male"; } };
+  const savedGender = () => { try { return normalizeTrainer(localStorage.getItem("gender")); } catch { return "male"; } };
+  const trainerButtons = [];
+  const makeTrainerBtn = (t, onPick) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.gender = t.id;
+    b.title = t.label;
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-label", t.label);
+    const cv = Object.assign(document.createElement("canvas"), { width: 32, height: 32 });
+    cv.setAttribute("aria-hidden", "true");
+    b.append(cv);
+    b.addEventListener("click", () => onPick(t.id));
+    trainerButtons.push({ id: t.id, btn: b, cv, cap: t.defaultCap });
+    return b;
+  };
+  for (const t of TRAINERS) {
+    enterGenders.append(makeTrainerBtn(t, (id) => {
+      window.applyGender?.(id);
+      syncTrainerUI();
+    }));
+    myTrainers.append(makeTrainerBtn(t, (id) => {
+      window.applyGender?.(id);
+      myTrainers.hidden = true;
+      genderSwitch.setAttribute("aria-expanded", "false");
+      syncTrainerUI();
+    }));
+  }
+  const paintThumbnails = () => {
+    if (!window.trainerLook) return;
+    for (const item of trainerButtons) {
+      if (item.painted) continue;
+      item.painted = true;
+      window.trainerLook(item.id, item.cap).then((img) => {
+        if (!img) return;
+        item.cv.width = img.width;
+        item.cv.height = img.height;
+        item.cv.getContext("2d").drawImage(img, 0, 0);
+      });
+    }
+  };
+  const mark = (g) => {
+    for (const { id, btn } of trainerButtons) {
+      const on = id === g;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-checked", String(on));
+    }
+  };
   const markSwitch = (g) => {
-    genderSwitch.querySelectorAll("span").forEach((x) => x.classList.toggle("on", x.dataset.g === g));
-    genderSwitch.setAttribute("aria-checked", g === "female");
+    const meta = trainerMeta(g);
+    const tag = Object.assign(document.createElement("span"), { className: "tag-name", textContent: meta.label });
+    genderSwitch.replaceChildren(tag, document.createTextNode(" ▾"));
+    genderSwitch.title = `trainer: ${meta.label} (G to switch)`;
   };
   genderSwitch.addEventListener("click", (e) => {
-    window.applyGender?.(savedGender() === "female" ? "male" : "female");
-    markSwitch(savedGender());
-    mark(savedGender());
-    e.currentTarget.blur(); // give the keyboard back to the game
+    const opening = myTrainers.hidden;
+    myTrainers.hidden = !opening;
+    genderSwitch.setAttribute("aria-expanded", String(opening));
+    if (opening) document.querySelector("#my-colors").hidden = true;
+    e.currentTarget.blur();
   });
-  mark(saved);
-  markSwitch(saved);
-  // cap colour: the same 5 swatches for every trainer (the colours come from the game, window.CAPS)
+  document.addEventListener("click", (e) => {
+    if (!myTrainers.hidden && !e.target.closest("#my-gender, #my-trainers")) {
+      myTrainers.hidden = true;
+      genderSwitch.setAttribute("aria-expanded", "false");
+    }
+  });
+  // cap colour: the 5 shared swatches + original trainer cap option when applicable
   const capBoxes = document.querySelectorAll("#cap-colors, #my-caps"); // the enter screen and the top card
+  const ORIG_SWATCH = { ethan: "#f8b020" };
   const drawCaps = () => {
     const caps = window.CAPS || [];
     const cap = window.myCap?.();
-    for (const capsBox of capBoxes) capsBox.replaceChildren(...caps.map((c, i) => {
-      const b = Object.assign(document.createElement("button"), { type: "button", title: `${c.name} cap` });
-      b.setAttribute("role", "radio");
-      b.setAttribute("aria-label", `${c.name} cap`);
-      b.setAttribute("aria-checked", i === cap);
-      b.style.setProperty("--c", c.swatch);
-      b.classList.toggle("on", i === cap);
-      b.addEventListener("click", () => {
-        // in the top card only the cap you wear shows: a click unfolds the rest, a pick folds them back
-        if (capsBox.id === "my-caps" && capsBox.classList.toggle("collapsed") === false) return;
-        window.applyCap?.(i);
-        drawCaps();
+    const g = savedGender();
+    const hasCustomOrig = trainerMeta(g).defaultCap < 0;
+    let savedCap = null;
+    try { savedCap = localStorage.getItem("cap"); } catch {}
+    for (const capsBox of capBoxes) {
+      const nodes = caps.map((c, i) => {
+        const b = Object.assign(document.createElement("button"), { type: "button", title: `${c.name} cap` });
+        b.setAttribute("role", "radio");
+        b.setAttribute("aria-label", `${c.name} cap`);
+        const isOn = i === cap;
+        b.setAttribute("aria-checked", String(isOn));
+        b.style.setProperty("--c", c.swatch);
+        b.classList.toggle("on", isOn);
+        b.addEventListener("click", () => {
+          if (capsBox.id === "my-caps" && capsBox.classList.toggle("collapsed") === false) return;
+          // clicking the active cap again restores the trainer's original iconic cap
+          window.applyCap?.(isOn ? null : i);
+          drawCaps();
+        });
+        return b;
       });
-      return b;
-    }));
+      if (hasCustomOrig || savedCap !== null) {
+        const orig = Object.assign(document.createElement("button"), { type: "button", className: "cap-orig", title: "original cap" });
+        orig.setAttribute("role", "radio");
+        orig.setAttribute("aria-label", "original cap");
+        orig.setAttribute("aria-checked", String(cap < 0));
+        orig.style.setProperty("--c", ORIG_SWATCH[g] || "#9aa0b4");
+        orig.classList.toggle("on", cap < 0);
+        orig.addEventListener("click", () => {
+          if (capsBox.id === "my-caps" && capsBox.classList.toggle("collapsed") === false) return;
+          window.applyCap?.(null);
+          drawCaps();
+        });
+        nodes.unshift(orig);
+      }
+      capsBox.replaceChildren(...nodes);
+    }
   };
+  const syncTrainerUI = () => {
+    const g = savedGender();
+    mark(g);
+    markSwitch(g);
+    drawCaps();
+  };
+  syncTrainerUI();
   // the preview: the trainer's front frame, redrawn whenever the game finishes a new look
   const preview = document.querySelector("#trainer-preview").getContext("2d");
   const drawPreview = () => {
@@ -630,21 +718,14 @@
     preview.canvas.height = f.h;
     preview.drawImage(f.img, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
   };
-  addEventListener("trainer:look", drawPreview);
-  // the trainer can also change with G or the switch button: keep both sets of buttons right
   addEventListener("trainer:look", () => {
-    mark(savedGender());
-    markSwitch(savedGender());
-    drawCaps();
+    drawPreview();
+    paintThumbnails();
+    syncTrainerUI();
   });
   // the game module loads after this script: draw once it has set window.CAPS
-  if (window.CAPS) drawCaps(), drawPreview();
-  else addEventListener("load", () => (drawCaps(), drawPreview()), { once: true });
-  genderButtons.forEach((b) => b.addEventListener("click", () => {
-    mark(b.dataset.gender);
-    window.applyGender?.(b.dataset.gender);
-    drawCaps();
-  }));
+  if (window.CAPS) syncTrainerUI(), drawPreview(), paintThumbnails();
+  else addEventListener("load", () => (syncTrainerUI(), drawPreview(), paintThumbnails()), { once: true });
   const pauseScreen = document.querySelector("#enter");
   const btnEnter = document.querySelector("#btn-enter");
   let radioPromise = null;

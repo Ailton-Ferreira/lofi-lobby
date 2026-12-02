@@ -18,6 +18,7 @@ import { EMOTE_EVERY_MS, emoteIndex } from "./emote-list.js";
 import { createJumpingFish } from "./fish.js";
 import { createWhale } from "./whale.js";
 import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
+import { TRAINERS, TRAINER_IDS, isFemaleTrainer, normalizeTrainer } from "./trainers.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
 import { placeAt } from "./places.js";
@@ -46,18 +47,15 @@ import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-wal
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
 // Each frame is 32px with a 2px gap. Rows = directions, columns = steps.
-// One sheet per gender. null = original trainer generated in pixel art;
+// One sheet per trainer (from src/trainers.js). null = original trainer generated in pixel art;
 // or the path of a sprite sheet with the same layout (4x4, 32px, 2px gap).
-const SHEETS = {
-  male: "/assets/personagens/male-character.png",
-  female: "/assets/personagens/female-character.png",
-};
+const SHEETS = Object.fromEntries(TRAINERS.map((t) => [t.id, t.sheet]));
 let GENDER = "male";
 try {
-  GENDER = localStorage.getItem("gender") === "female" ? "female" : "male";
+  GENDER = normalizeTrainer(localStorage.getItem("gender"));
 } catch {}
 // Cap colours: the same 5 for every trainer. Each is a light, shade and dark tone that replaces
-// the cap's own three (the male's red cap, the female's white beanie) on the head of every frame used.
+// the cap's own tones on the head of every frame used.
 const CAPS = [
   { name: "red", swatch: "#f06848", tones: [[240, 104, 72], [192, 56, 56], [120, 64, 64]] },
   { name: "blue", swatch: "#6098f0", tones: [[96, 152, 240], [56, 96, 192], [40, 56, 120]] },
@@ -65,16 +63,27 @@ const CAPS = [
   { name: "pink", swatch: "#f8b8d8", tones: [[248, 184, 216], [224, 136, 184], [176, 96, 152]] },
   { name: "white", swatch: "#e8e8f8", tones: [[232, 232, 248], [200, 200, 216], [168, 160, 200]] },
 ];
-// each sheet's own cap: which colour it already is, and its tones as "r,g,b" keys
-const SHEET_CAP = { male: 0, female: 4 };
+// each sheet's own cap index (0-4, or -1 for unique original palettes like Ethan's gold cap)
+const SHEET_CAP = Object.fromEntries(TRAINERS.map((t) => [t.id, t.defaultCap]));
+const CAP_TONES = {
+  male: CAPS[0].tones,
+  female: CAPS[4].tones,
+  ethan: [[248, 176, 32], [192, 112, 24]],
+  lyra: [[232, 232, 248], [184, 176, 208]],
+  hilbert: [[232, 104, 104], [152, 88, 104]],
+  brendan: [[255, 253, 253], [192, 200, 216]],
+  may: [[224, 80, 72], [184, 48, 72], [96, 40, 56]],
+};
 const capOf = (c) => (Number.isInteger(c) && c >= 0 && c < CAPS.length ? c : null);
 // nothing chosen yet: each trainer keeps the cap its sheet was drawn with
 let CAP = null;
 try {
-  CAP = capOf(Number(localStorage.getItem("cap") ?? NaN));
+  const rawCap = localStorage.getItem("cap");
+  if (rawCap !== null) CAP = capOf(Number(rawCap));
 } catch {}
 const myCap = () => CAP ?? SHEET_CAP[GENDER];
 window.CAPS = CAPS; // the start screen draws its swatches from these
+window.TRAINERS = TRAINERS;
 window.myCap = () => myCap();
 // my trainer's front frame, for the start screen's preview
 window.trainerFrame = () => {
@@ -86,7 +95,7 @@ window.trainerFrame = () => {
 // (their trainer and cap colour). One per look, drawn once.
 const looks = new Map();
 function trainerLook(gender, cap) {
-  const g = gender === "female" ? "female" : "male";
+  const g = normalizeTrainer(gender);
   const c = capOf(cap) ?? SHEET_CAP[g];
   if (!looks.has(g + c)) {
     looks.set(g + c, trainerSheet(g, c).then(({ source, cfg }) => {
@@ -99,27 +108,39 @@ function trainerLook(gender, cap) {
   }
   return looks.get(g + c);
 }
+window.trainerLook = trainerLook;
 // The cap lives in the top rows of a frame; lower down the same tones are something else (the
-// female's white scarf, bag and skirt). Where it ends is looked for frame by frame, between these two
-// rows: the first row with the fewest cap pixels, which is the gap between the beanie and the scarf
-// (the beanie sits a row or two lower on some frames, so one fixed row cut it short).
-const HEAD_ROWS = { male: [18, 18], female: [17, 23] };
-// The female's eye whites are the beanie's light tone too, and they touch its lower edge. What tells
+// female's white scarf, bag and skirt, or May's red top). Where it ends is looked for frame by frame,
+// between these two rows: the first row with the fewest cap pixels.
+const HEAD_ROWS = {
+  male: [18, 18],
+  female: [17, 23],
+  ethan: [18, 18],
+  lyra: [18, 18],
+  hilbert: [19, 19],
+  brendan: [19, 19],
+  may: [17, 21],
+};
+// Some sheets share a light tone between the hat/beanie and eye whites near row 14+. What tells
 // them apart: an eye white stands alone on its row (no cap tone to its left or right) with skin or
 // the black of the eye beside it. Those pixels are left as they are. The tones that sit beside an
 // eye white, as "r,g,b", per sheet.
-const BESIDE_EYE = { male: [], female: ["216,160,120", "248,208,184", "0,0,0"] };
+const BESIDE_EYE = {
+  female: ["216,160,120", "248,208,184", "0,0,0"],
+  lyra: ["216,160,120", "248,208,184", "0,0,0"],
+};
 const EYES_FROM_ROW = 14; // no eye is higher than this on a frame (lone cap pixels up there are the beanie's tips)
 function recolorCap(d, width, gender, cap) {
-  const from = CAPS[SHEET_CAP[gender]].tones,
+  const from = CAP_TONES[gender] || CAPS[0].tones,
     to = CAPS[cap]?.tones;
   if (!to || cap === SHEET_CAP[gender]) return;
   const map = Object.fromEntries(from.map((t, i) => [t.join(","), to[i]]));
-  for (const cfg of [CROP[gender], RUN_CROP[gender]])
+  const cfgs = RUN_CROP[gender] ? [CROP[gender], RUN_CROP[gender]] : [CROP[gender]];
+  for (const cfg of cfgs)
     for (const dir of Object.keys(cfg.rows))
       for (let step = 0; step < cfg.steps; step++) {
         const { x, y, w } = framePos(cfg, dir, step);
-        const [lo, hi] = HEAD_ROWS[gender];
+        const [lo, hi] = HEAD_ROWS[gender] || [18, 18];
         let rows = lo,
           fewest = Infinity;
         for (let r = lo; r <= hi && lo < hi; r++) {
@@ -131,7 +152,7 @@ function recolorCap(d, width, gender, cap) {
           if (n < fewest) (fewest = n), (rows = r);
         }
         const key = (xx, yy) => `${d[(yy * width + xx) * 4]},${d[(yy * width + xx) * 4 + 1]},${d[(yy * width + xx) * 4 + 2]}`;
-        const beside = BESIDE_EYE[gender];
+        const beside = BESIDE_EYE[gender] || [];
         const paint = [];
         for (let yy = y; yy < y + rows; yy++)
           for (let xx = x; xx < x + w; xx++) {
@@ -169,11 +190,17 @@ const CROP = {
     rows: { down: 0, left: 3, up: 2, right: 1 },
     steps: 3,
   },
-  female: { ...GRID },
+  ...Object.fromEntries(TRAINER_IDS.filter((id) => id !== "male").map((id) => [id, { ...GRID }])),
 };
 const RUN_CROP = {
   male: { ...CROP.male, origin: [17, 100] },
   female: { ...GRID, origin: [172, 2] },
+  ...Object.fromEntries(
+    TRAINER_IDS.filter((id) => id !== "male" && id !== "female").map((id) => [
+      id,
+      { ...GRID, origin: [140, 2] },
+    ]),
+  ),
 };
 const CHARACTER = {
   get sheet() {
@@ -3313,9 +3340,9 @@ function createCharacterTexture(gender) {
 }
 let sheetTex = createCharacterTexture(GENDER);
 
-// Switch my character's gender (new texture on the 3 materials)
+// Switch my character's trainer (new texture on the 3 materials)
 function applyGender(gender) {
-  GENDER = gender === "female" ? "female" : "male";
+  GENDER = normalizeTrainer(gender);
   try {
     localStorage.setItem("gender", GENDER);
   } catch {}
@@ -3334,18 +3361,19 @@ function applyGender(gender) {
     ws.send(JSON.stringify({ t: "gender", gender: GENDER, cap: myCap() }));
 }
 window.applyGender = applyGender; // used by the start screen
-// Switch my cap colour (0-2): redraws my sheet and tells the room
+// Switch my cap colour (0-4, or null/negative for the trainer's default cap): redraws my sheet and tells the room
 window.applyCap = (cap) => {
-  CAP = capOf(cap) ?? 0;
+  CAP = capOf(cap);
   try {
-    localStorage.setItem("cap", CAP);
+    if (CAP === null) localStorage.removeItem("cap");
+    else localStorage.setItem("cap", CAP);
   } catch {}
   applyGender(GENDER);
 };
 
 // Switch mid-game: HUD button or the G key (outside the chat)
 const toggleGender = () =>
-  applyGender(GENDER === "female" ? "male" : "female");
+  applyGender(TRAINER_IDS[(TRAINER_IDS.indexOf(GENDER) + 1) % TRAINER_IDS.length]);
 document.querySelector("#switch-trainer").addEventListener("click", (e) => {
   toggleGender();
   e.currentTarget.blur(); // give the keyboard back to the game
@@ -3369,7 +3397,7 @@ function withSitFrames(cv, cfg) {
   return canvas;
 }
 function generateOriginalTrainer(gender = "male", cap = null) {
-  const fem = gender === "female";
+  const fem = isFemaleTrainer(gender);
   const {
     frame: Q,
     gap: B,
@@ -3555,14 +3583,16 @@ function cleanSheet(img, cfg, gender, cap) {
   const d = ctx.getImageData(0, 0, cv.width, cv.height);
   const [ox, oy] = cfg.origin;
   const i0 = (oy * cv.width + ox) * 4;
-  const bg = [d.data[i0], d.data[i0 + 1], d.data[i0 + 2]];
-  for (let i = 0; i < d.data.length; i += 4) {
-    if (
-      Math.abs(d.data[i] - bg[0]) < 8 &&
-      Math.abs(d.data[i + 1] - bg[1]) < 8 &&
-      Math.abs(d.data[i + 2] - bg[2]) < 8
-    )
-      d.data[i + 3] = 0;
+  if (d.data[i0 + 3] >= 128) {
+    const bg = [d.data[i0], d.data[i0 + 1], d.data[i0 + 2]];
+    for (let i = 0; i < d.data.length; i += 4) {
+      if (
+        Math.abs(d.data[i] - bg[0]) < 8 &&
+        Math.abs(d.data[i + 1] - bg[1]) < 8 &&
+        Math.abs(d.data[i + 2] - bg[2]) < 8
+      )
+        d.data[i + 3] = 0;
+    }
   }
   recolorCap(d.data, cv.width, gender, cap);
   ctx.putImageData(d, 0, 0);
@@ -3572,7 +3602,7 @@ function cleanSheet(img, cfg, gender, cap) {
 function setFrame(dir, step, running = false) {
   const img = sheetTex.image;
   if (!img || !img.width) return;
-  const cfg = running && CHARACTER.cfg === CROP[GENDER] ? RUN_CROP[GENDER] : CHARACTER.cfg;
+  const cfg = running && RUN_CROP[GENDER] && CHARACTER.cfg === CROP[GENDER] ? RUN_CROP[GENDER] : CHARACTER.cfg;
   const { x, y, w, h } = framePos(cfg, dir, step);
   sheetTex.repeat.set(w / img.width, h / img.height);
   sheetTex.offset.set(x / img.width, 1 - (y + h) / img.height);
@@ -4507,7 +4537,7 @@ function setFrameTex(tex, cfg, d, step) {
 
 function createOther(p) {
   if (others.has(p.id)) removeOther(p.id);
-  const g = p.gender === "female" ? "female" : "male";
+  const g = normalizeTrainer(p.gender);
   const cap = capOf(p.cap) ?? SHEET_CAP[g]; // none sent: the cap that trainer is drawn with (red cap, white beanie)
   const tex = trainerTexture(g, cap, (t) => {
     o.cfg = t.userData.cfg;
@@ -4944,7 +4974,7 @@ function updateOthers(dt) {
     m.castShadow = !isRideSeat(o.seat); // see the loop: riders cast no shadow
     m.rotation.copy(sprite.rotation);
     // running uses the run frames of the same sheet, like your own trainer (not on the code-drawn fallback)
-    const running = o.run && !seat && o.cfg === CROP[o.gender];
+    const running = o.run && !seat && RUN_CROP[o.gender] && o.cfg === CROP[o.gender];
     // on the ground, facing the way they stood (walking or a bench gets them up)
     if (o.ground && (seat || o.step)) o.ground = false;
     const grounded = o.ground && setSitFrameTex(o.tex, o.dir);
