@@ -19,6 +19,7 @@ import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
 import { placeAt } from "./places.js";
+import { lakeSignHtml, onlineLine } from "./scene-count.js";
 import { createLake } from "./lake.js";
 import { createColumns } from "./columns.js";
 import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
@@ -415,6 +416,7 @@ function prepareTown(fbx) {
       if (o.isMesh && /mailbox|sign|fence/i.test(o.name))
         solidBoxes.push(new THREE.Box3().setFromObject(o));
     });
+    placeLakeSign();
     fairSign.root.position.y = groundHeight(fairSign.posts[0].x, fairSign.posts[0].z);
     // nobody walks through it: the board comes down to knee height
     solidBoxes.push(new THREE.Box3(
@@ -4321,10 +4323,11 @@ function removeOther(id) {
   others.delete(id);
   updateCount();
 }
+let sceneCounts = {}; // how many players each scene has, from the room ({ t: "scenes" })
 function updateCount() {
   const el = document.querySelector("#online");
   if (el)
-    el.textContent = `${others.size + 1} online`;
+    el.textContent = onlineLine(others.size + 1, sceneCounts, sceneId);
 }
 
 let meAdmin = false; // the server confirmed this connection is the admin
@@ -4423,6 +4426,10 @@ function connect() {
     }
     else if (m.t === "joined") createOther(m.player);
     else if (m.t === "left") removeOther(m.id);
+    else if (m.t === "scenes") {
+      sceneCounts = m.counts && typeof m.counts === "object" ? m.counts : {};
+      updateCount();
+    }
     else if (m.t === "typing") showTyping(m.id);
     else if (m.t === "typing-stop") hideTyping(m.id);
     else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n, { at: m.at, scope: m.scope });
@@ -4976,6 +4983,46 @@ sitPrompt.addEventListener("keydown", (e) => {
 const coasterSign = document.querySelector("#coaster-sign");
 const COASTER_SIGN_NEAR = 18;
 const COASTER_SIGN_AT = { x: (COASTER.station.x0 + COASTER.station.x1) / 2, z: COASTER.station.z1 };
+// The signpost where the path leaves the top of the town for the Lago, and over it how many people
+// are there now (src/scene-count.js): the Lago is out of sight behind the houses, so the town is told
+// it is there and that it has people in it. A wooden post and board, built here; the words are a
+// label over it like the coaster's, shown while the sign is on the screen.
+const LAKE_SIGN = { x: -3.9, z: -36.5 }; // where the path leaves the town for the pines, on the left going up (the chat is on the right)
+const lakeSignEl = document.querySelector("#lake-sign");
+const lakeSign = (() => {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshLambertMaterial({ color: "#8a5a34" });
+  const board = new THREE.MeshLambertMaterial({ color: "#c9a46a" });
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.8, 0.28), wood);
+  post.position.y = 1.4;
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.8, 0.14), board);
+  plank.position.set(0, 2.35, 0.16);
+  // the arrow: a little pointed plank on top, pointing up the path
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.7, 4), wood);
+  arrow.rotation.set(-Math.PI / 2, Math.PI / 4, 0);
+  arrow.position.set(0, 2.95, 0.05);
+  for (const m of [post, plank, arrow]) (m.castShadow = m.receiveShadow = true), g.add(m);
+  g.name = "LakeSign";
+  return g;
+})();
+function placeLakeSign() {
+  lakeSign.position.set(LAKE_SIGN.x, groundHeight(LAKE_SIGN.x, LAKE_SIGN.z), LAKE_SIGN.z);
+  if (!lakeSign.parent) lobbyRoot.add(lakeSign);
+  lakeSign.updateMatrixWorld(true);
+  solidBoxes.push(new THREE.Box3().setFromObject(lakeSign.children[0]).expandByScalar(0.2)); // only the post blocks the way
+}
+function updateLakeSign() {
+  lakeSignEl.hidden = !lakeSign.parent || sceneId !== HOME || gamePaused;
+  if (lakeSignEl.hidden) return;
+  _v.set(LAKE_SIGN.x, lakeSign.position.y + 4.2, LAKE_SIGN.z).project(camera);
+  lakeSignEl.hidden = _v.z > 1 || Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.05; // only while it is on the screen
+  if (lakeSignEl.hidden) return;
+  const html = lakeSignHtml(sceneCounts);
+  if (lakeSignEl.innerHTML !== html) lakeSignEl.innerHTML = html;
+  lakeSignEl.classList.toggle("busy", /<b>/.test(html));
+  lakeSignEl.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  lakeSignEl.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 function updateCoasterSign() {
   const near = Math.hypot(pos.x - COASTER_SIGN_AT.x, pos.z - COASTER_SIGN_AT.z) < COASTER_SIGN_NEAR || isCoasterSeat(mySeat);
   const now = roomNow();
@@ -6529,6 +6576,7 @@ function loop() {
   updateTypingIndicators();
   updateSitPrompt(eNow === "sit" ? freeSeat : -1);
   updateCoasterSign();
+  updateLakeSign();
   updateWallPrompt();
   updateNewsPrompt();
   updateStonePrompt();

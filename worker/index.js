@@ -26,6 +26,7 @@
 //   server -> client: { t: "you", id, v, now, token } (now: the room's clock, for what everyone must see at the same moment;
 //                                                     token: only this connection knows it, for /api/leave) | { t: "state", players: [...] }
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
+//                     { t: "scenes", counts: { lobby, lago } }   (how many players each scene has, to everyone, on every join and leave)
 //                     { t: "chat", id, name, color, text, at, scope } (scope "global"|"local")
 //                     { t: "name", id, name } | { t: "color", id, color }
 //                     { t: "gender", id, gender, cap } | { t: "radio", command } | { t: "error", msg }
@@ -809,6 +810,20 @@ export class Room {
       .map((p) => this.public(p));
   }
 
+  // how many players each scene has: every scene sees the others' counts (the town's sign to the Lago,
+  // the top card), so people know where everyone is without seeing who
+  sceneCounts() {
+    const counts = Object.fromEntries(ROOMS.map((r) => [r, 0]));
+    for (const ws of this.openSockets()) {
+      const p = ws.deserializeAttachment();
+      if (p?.joinedAt) counts[roomOf(p)]++; // still on the start screen: not in yet
+    }
+    return counts;
+  }
+  sendSceneCounts(except) {
+    this.broadcast({ t: "scenes", counts: this.sceneCounts() }, except);
+  }
+
   // to one scene's players, or to everyone when `room` is left out (the wall, the radio)
   broadcast(msg, except, room) {
     const s = JSON.stringify(msg);
@@ -931,6 +946,7 @@ export class Room {
       outOfThePond(); // before anyone sees them there
       say({ t: "joined", player: this.public(p) }, ws);
       if (p.admin) ws.send(JSON.stringify({ t: "admin", id: p.id }));
+      this.sendSceneCounts();
       await this.rememberName(p);
     } else if (m.t === "gender") {
       p.gender = gender(m.gender);
@@ -1706,6 +1722,7 @@ export class Room {
       safeClose(ws, code, reason);
       if (p.joinedAt) {
         this.broadcast({ t: "left", id: p.id }, ws, roomOf(p));
+        this.sendSceneCounts(ws);
         this.clearCatRideFor(p.id).catch(() => {});
         this.clearOwlVisitFor(p.id).catch(() => {});
         this.rpsLeave(p.id).catch(() => {});
