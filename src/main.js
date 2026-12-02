@@ -32,12 +32,9 @@ import { CAROUSEL, carouselSeat, createCarousel, inClearing, isCarouselSeat, onC
 import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWheel } from "./ferris-wheel.js";
 import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
 import { createSnow, createHouseLights, createChristmasTree, createLampRibbons } from "./christmas.js";
+import { TOWN } from "./town-assets.js";
 
 // ---- Asset config (change here to use other files) ----
-const TOWN = {
-  fbx: "/assets/cidade/source/mdl_FBX_TwinLeafTown.fbx",
-  texture: "/assets/cidade/textures/PNG_Twinleaf-Atlas.png",
-};
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
 // Each frame is 32px with a 2px gap. Rows = directions, columns = steps.
 // One sheet per gender. null = original trainer generated in pixel art;
@@ -399,12 +396,10 @@ gl_FragColor.rgb += (vec3(0.10, 0.25, 0.6) * band * 0.06 + vec3(0.7, 0.8, 1.0) *
 };
 
 // The FBX points to the texture at an absolute Windows path: redirect to the local atlas.
-const manager = new THREE.LoadingManager();
-manager.setURLModifier((url) =>
-  /\.(png|jpg|tga)$/i.test(url) && !url.startsWith("/assets")
-    ? TOWN.texture
-    : url,
+const townLoadingManager = new THREE.LoadingManager().setURLModifier((url) =>
+  url === TOWN.fbx || /^(blob|data):/i.test(url) ? url : TOWN.texture,
 );
+const townLoader = new FBXLoader(townLoadingManager);
 // Prepares any town (local FBX or the original village): scale, collision, lamp posts.
 function prepareTown(fbx) {
     // normalize scale: town ~100 units wide
@@ -981,8 +976,22 @@ function uvArray(attr) {
   return out;
 }
 
-new FBXLoader(manager).load(
-  TOWN.fbx,
+async function loadTownModel() {
+  if (import.meta.env.PROD && typeof DecompressionStream === "function") {
+    try {
+      const gzipUrl = new URL(TOWN.fbx, document.baseURI);
+      gzipUrl.pathname += ".gz";
+      const response = await fetch(gzipUrl);
+      if (response.ok && response.body) {
+        const model = response.body.pipeThrough(new DecompressionStream("gzip"));
+        return townLoader.parse(await new Response(model).arrayBuffer());
+      }
+    } catch {}
+  }
+  return townLoader.loadAsync(TOWN.fbx);
+}
+
+loadTownModel().then(
   // the town waits for the atlas (small, and usually here first): its parts get their materials and
   // the water and pond edge are known only together with the rest of the town (prepareTown)
   (fbx) => atlasAlpha.then((atlasInfo) => {
@@ -1015,7 +1024,6 @@ new FBXLoader(manager).load(
     useSolidWhereOpaque(fbx, atlasInfo);
     prepareTown(fbx);
   }),
-  undefined,
   () => loadOriginalTown(), // local file doesn't exist (e.g. published site)
 );
 
