@@ -181,7 +181,14 @@ export function setupSocial(game) {
     const asked = n >= 0 && game.send({ t: "profile", n });
     shown = asked ? n : "guest";
     seenNow = seen;
-    const body = seen.gender ? [$("div", { className: "body" }, lookOf(seen.gender, seen.cap))] : [];
+    let side = [];
+    if (!asked) {
+      const info = $("div", { className: "side" }, $("span", { className: "prs", textContent: "guest · no account" }));
+      if (seen.online) info.append($("span", { className: "prs", textContent: "in the room" }));
+      else if (seen.at) info.append($("span", { className: "prs", textContent: `posted ${day(seen.at)}` }));
+      side = [info];
+    }
+    const body = seen.gender ? [$("div", { className: "body" }, lookOf(seen.gender, seen.cap), ...side)] : [];
     const more = extraActions();
     profile.replaceChildren(head(seen, asked ? `#${n}` : ""), ...body, ...(more.length ? [$("div", { className: "actions" }, ...more)] : []));
     profile.hidden = false;

@@ -136,8 +136,9 @@ const unlockAudio = () => {
  * @param {number} dur length (s)
  * @param {number} [vol]
  */
+let muteAlerts = () => false;
 function tone(freq, to, start, dur, vol = 0.18) {
-  if (!audio) return;
+  if (!audio || muteAlerts()) return;
   const t = audio.currentTime + start;
   const o = audio.createOscillator(),
     g = audio.createGain();
@@ -381,7 +382,8 @@ gl_Position.xy = (cell / uRes * 2.0 - 1.0) * gl_Position.w;`,
  * @param {(target: {x: number, y: number, z: number} | null) => void} [o.onChange] the line went out (where the bobber is) or came back in (null)
  * @param {() => {scene?: string, night?: boolean, raining?: boolean}} [o.context] current world context for picking a catch
  */
-export function createFishing({ scene, button, say, feetDepth, camera, shape, onChange, frozen, context = () => ({}), titlePrefix }) {
+export function createFishing({ scene, button, say, feetDepth, camera, shape, onChange, frozen, context = () => ({}), titlePrefix, alertsMuted = () => false }) {
+  muteAlerts = alertsMuted;
   let state = load("fishing", { phase: "idle" });
   if (state?.phase !== "out") state = { phase: "idle" };
   let confirmUntil = 0,
@@ -418,16 +420,26 @@ export function createFishing({ scene, button, say, feetDepth, camera, shape, on
   const field = picker.querySelector("input");
   const logRow = picker.querySelector(".catch-log");
   const logSlots = SPECIES.map((s) => {
+    const slot = Object.assign(document.createElement("div"), { className: "fish-slot", tabIndex: 0 });
     const cv = document.createElement("canvas");
-    logRow.append(cv);
-    return { species: s, cv };
+    const tip = Object.assign(document.createElement("span"), { className: "fish-tip" });
+    tip.setAttribute("role", "tooltip");
+    const title = document.createElement("b");
+    const clue = Object.assign(document.createElement("span"), { textContent: s.clue });
+    tip.append(title, clue);
+    slot.append(cv, tip);
+    logRow.append(slot);
+    return { species: s, cv, slot, title };
   });
   function renderLog() {
     const log = readLog();
-    for (const { species: s, cv } of logSlots) {
+    for (const { species: s, cv, slot, title } of logSlots) {
       const n = log[s.id] || 0;
       drawCatch(cv, s.id, 2, n === 0);
-      cv.title = n ? `${s.name} (×${n})` : s.hint ? `??? (${s.hint})` : "???";
+      slot.classList.toggle("unknown", n === 0);
+      const name = n ? `${s.name} ×${n}` : "???";
+      title.textContent = name;
+      slot.setAttribute("aria-label", `${name}: ${s.clue}`);
     }
   }
   for (const m of MINUTES) {

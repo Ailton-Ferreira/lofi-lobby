@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { needsCutout } from "./atlas-cutout.js";
-import { connectRadioToServer, receiveCommand, isMuted } from "./radio.js";
+import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
 import { createRps } from "./rps.js";
 import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
@@ -17,6 +17,7 @@ import { createJumpingFish } from "./fish.js";
 import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
+import { placeAt } from "./places.js";
 import { createLake } from "./lake.js";
 import { createFarm } from "./farm.js";
 import { createFarmUi, farmSay } from "./farm-ui.js";
@@ -26,7 +27,7 @@ import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
 import { cellAt as lakeCellAt } from "./lake-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
-import { createLucario, LUCARIO_NEAR, LUCARIO_RADIUS } from "./lucario.js";
+import { createLucario, LUCARIO_NEAR } from "./lucario.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
@@ -35,12 +36,9 @@ import { CAROUSEL, carouselSeat, createCarousel, inClearing, isCarouselSeat, onC
 import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWheel } from "./ferris-wheel.js";
 import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
 import { createSnow, createHouseLights, createChristmasTree, createLampRibbons } from "./christmas.js";
+import { TOWN } from "./town-assets.js";
 
 // ---- Asset config (change here to use other files) ----
-const TOWN = {
-  fbx: "/assets/cidade/source/mdl_FBX_TwinLeafTown.fbx",
-  texture: "/assets/cidade/textures/PNG_Twinleaf-Atlas.png",
-};
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
 // Each frame is 32px with a 2px gap. Rows = directions, columns = steps.
 // One sheet per gender. null = original trainer generated in pixel art;
@@ -86,23 +84,12 @@ function trainerLook(gender, cap) {
   const g = gender === "female" ? "female" : "male";
   const c = capOf(cap) ?? SHEET_CAP[g];
   if (!looks.has(g + c)) {
-    looks.set(g + c, new Promise((done) => {
-      const cut = (sheet, cfg) => {
-        const f = framePos(cfg, "down", 0);
-        const cv = Object.assign(document.createElement("canvas"), { width: f.w, height: f.h });
-        cv.getContext("2d").drawImage(sheet, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
-        done(cv);
-      };
-      const drawn = () => cut(generateOriginalTrainer(g, c), GRID); // no sheet: the trainer drawn in code
-      if (!sheetAvailable(g)) return drawn();
-      const img = new Image();
-      img.onload = () => {
-        const t = { image: img, dispose() {} }; // removeBackground works on a texture: this stands in for one
-        removeBackground(t, CROP[g], g, c);
-        cut(t.image, CROP[g]);
-      };
-      img.onerror = drawn;
-      img.src = SHEETS[g];
+    looks.set(g + c, trainerSheet(g, c).then(({ source, cfg }) => {
+      if (cfg === GRID && SHEETS[g]) looks.delete(g + c);
+      const f = framePos(cfg, "down", 0);
+      const cv = Object.assign(document.createElement("canvas"), { width: f.w, height: f.h });
+      cv.getContext("2d").drawImage(source.data, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+      return cv;
     }));
   }
   return looks.get(g + c);
@@ -153,10 +140,6 @@ function recolorCap(d, width, gender, cap) {
         for (const [i, to] of paint) d.set(to, i); // after looking, so a painted pixel doesn't change its neighbours' answer
       }
 }
-// configured sheets that failed to load (missing file): use the original
-const failedSheets = new Set();
-const sheetAvailable = (g) => !!SHEETS[g] && !failedSheets.has(g);
-
 // Layout of the original trainers (4x4 grid)
 const GRID = {
   layout: "grid",
@@ -192,7 +175,7 @@ const CHARACTER = {
     return SHEETS[GENDER];
   },
   get cfg() {
-    return sheetAvailable(GENDER) ? CROP[GENDER] : GRID;
+    return sheetTex.userData.cfg;
   },
   get layout() {
     return this.cfg.layout;
@@ -240,6 +223,9 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.BasicShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
+
+let pendingShot = false;
+window.takeScreenshot = () => { pendingShot = true; };
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#070a18");
@@ -402,12 +388,10 @@ gl_FragColor.rgb += (vec3(0.10, 0.25, 0.6) * band * 0.06 + vec3(0.7, 0.8, 1.0) *
 };
 
 // The FBX points to the texture at an absolute Windows path: redirect to the local atlas.
-const manager = new THREE.LoadingManager();
-manager.setURLModifier((url) =>
-  /\.(png|jpg|tga)$/i.test(url) && !url.startsWith("/assets")
-    ? TOWN.texture
-    : url,
+const townLoadingManager = new THREE.LoadingManager().setURLModifier((url) =>
+  url === TOWN.fbx || /^(blob|data):/i.test(url) ? url : TOWN.texture,
 );
+const townLoader = new FBXLoader(townLoadingManager);
 // Prepares any town (local FBX or the original village): scale, collision, lamp posts.
 function prepareTown(fbx) {
     // normalize scale: town ~100 units wide
@@ -427,7 +411,6 @@ function prepareTown(fbx) {
     lobbyRoot.add(fbx);
     townMeshes = [];
     fbx.traverse((o) => o.isMesh && townMeshes.push(o));
-    indexTownForRays();
     computePondBox();
     placeFair(); // before the lamps, benches and capybara look for open ground around it
     fbx.traverse((o) => {
@@ -997,8 +980,22 @@ function uvArray(attr) {
   return out;
 }
 
-new FBXLoader(manager).load(
-  TOWN.fbx,
+async function loadTownModel() {
+  if (import.meta.env.PROD && typeof DecompressionStream === "function") {
+    try {
+      const gzipUrl = new URL(TOWN.fbx, document.baseURI);
+      gzipUrl.pathname += ".gz";
+      const response = await fetch(gzipUrl);
+      if (response.ok && response.body) {
+        const model = response.body.pipeThrough(new DecompressionStream("gzip"));
+        return townLoader.parse(await new Response(model).arrayBuffer());
+      }
+    } catch {}
+  }
+  return townLoader.loadAsync(TOWN.fbx);
+}
+
+loadTownModel().then(
   // the town waits for the atlas (small, and usually here first): its parts get their materials and
   // the water and pond edge are known only together with the rest of the town (prepareTown)
   (fbx) => atlasAlpha.then((atlasInfo) => {
@@ -1031,7 +1028,6 @@ new FBXLoader(manager).load(
     useSolidWhereOpaque(fbx, atlasInfo);
     prepareTown(fbx);
   }),
-  undefined,
   () => loadOriginalTown(), // local file doesn't exist (e.g. published site)
 );
 
@@ -1654,7 +1650,7 @@ function applyLook(look) {
   waterMaterial.specular.copy(look.waterSpecular);
 }
 
-const TIME_MODES = ["night", "day", "auto"];
+const TIME_MODES = ["night", "day", "auto", "real"];
 const DEFAULT_CYCLE_MS = 10 * 60 * 1000;
 let cycleDurationMs = DEFAULT_CYCLE_MS;
 const lookBlendSec = () => Math.min(1, Math.max(0.25, (cycleDurationMs / 1000) * 0.05));
@@ -1672,6 +1668,10 @@ try {
 } catch {}
 let lookBlend = 1;
 const cyclePhase = () => (((Date.now() - cycleEpoch) / cycleDurationMs) % 1 + 1) % 1;
+const realPhase = () => {
+  const d = new Date();
+  return (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000) / 86400;
+};
 function setCycleDuration(ms) {
   const p = cyclePhase();
   cycleDurationMs = ms;
@@ -1683,6 +1683,7 @@ function setCycleDuration(ms) {
 function fillTargetLook() {
   if (timeMode === "night") copyLook(targetLook, NIGHT_LOOK);
   else if (timeMode === "day") copyLook(targetLook, DAY_LOOK);
+  else if (timeMode === "real") sampleCycle(realPhase(), targetLook);
   else sampleCycle(cyclePhase(), targetLook);
 }
 fillTargetLook();
@@ -1700,14 +1701,18 @@ const DAY_NIGHT_META = {
     icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   },
   auto: {
-    label: "make it night",
+    label: "real-time clock",
     icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  },
+  real: {
+    label: "make it night",
+    icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   },
 };
 function drawDayNight() {
   const { label, icon } = DAY_NIGHT_META[timeMode];
   dayNightBtn.innerHTML = icon;
-  dayNightBtn.classList.toggle("on", timeMode === "auto");
+  dayNightBtn.classList.toggle("on", timeMode === "auto" || timeMode === "real");
   dayNightBtn.setAttribute("aria-label", label);
 }
 function toggleDayNight() {
@@ -1722,7 +1727,7 @@ function toggleDayNight() {
   drawDayNight();
 }
 function updateTimeOfDay(dt) {
-  if (timeMode !== "auto" && lookBlend >= 1) return;
+  if (timeMode !== "auto" && timeMode !== "real" && lookBlend >= 1) return;
   fillTargetLook();
   if (lookBlend < 1) {
     lookBlend = Math.min(1, lookBlend + dt / lookBlendSec());
@@ -2234,28 +2239,6 @@ function isWater(x, z) {
 }
 const ray = new THREE.Raycaster();
 const DOWN = new THREE.Vector3(0, -1, 0);
-// Rays going straight down (ground height, roofs, water, where rain and snow land) only test the town
-// meshes under them: a grid of RAY_CELL-wide cells over the town, each listing the meshes whose box
-// covers it. A ray down at (x, z) can only hit a mesh whose box covers (x, z), so the hits are the
-// same; walking used to cast about 20 rays a frame against all ~1,250 meshes (about 5 ms of CPU).
-const RAY_CELL = 4;
-let rayGrid = new Map();
-const rayCellKey = (cx, cz) => (cx + 10000) * 20000 + (cz + 10000);
-const NO_MESHES = [];
-function indexTownForRays() {
-  rayGrid = new Map();
-  const box = new THREE.Box3();
-  for (const o of townMeshes) {
-    box.setFromObject(o);
-    for (let cx = Math.floor(box.min.x / RAY_CELL); cx <= Math.floor(box.max.x / RAY_CELL); cx++)
-      for (let cz = Math.floor(box.min.z / RAY_CELL); cz <= Math.floor(box.max.z / RAY_CELL); cz++) {
-        const key = rayCellKey(cx, cz);
-        if (!rayGrid.has(key)) rayGrid.set(key, []);
-        rayGrid.get(key).push(o);
-      }
-  }
-}
-const meshesUnder = (x, z) => rayGrid.get(rayCellKey(Math.floor(x / RAY_CELL), Math.floor(z / RAY_CELL))) || NO_MESHES;
 const _rayFrom = new THREE.Vector3();
 // the town under (x, z), from the top down
 function rayDown(x, z) {
@@ -3121,12 +3104,6 @@ function isFree(x, z, currentY, inTown = false) {
     inPond(x, z + BODY_RADIUS)
   )
     return false;
-  // the capybara is solid, but it moves: a step that takes you away from it is always allowed
-  const toCapy = Math.hypot(x - capy.mesh.position.x, z - capy.mesh.position.z);
-  if (toCapy < CAPY_RADIUS + BODY_RADIUS * 0.5 && toCapy < Math.hypot(pos.x - capy.mesh.position.x, pos.z - capy.mesh.position.z)) return false;
-  const toLucario = Math.hypot(x - lucario.mesh.position.x, z - lucario.mesh.position.z);
-  if (lucario.mesh.visible && toLucario < LUCARIO_RADIUS + BODY_RADIUS * 0.5 &&
-      toLucario < Math.hypot(pos.x - lucario.mesh.position.x, pos.z - lucario.mesh.position.z)) return false;
   if (Math.abs(x - board.position.x) < 3.8 + BODY_RADIUS * 0.5 && Math.abs(z - board.position.z) < 0.5 + BODY_RADIUS * 0.5) return false;
   for (const p of lampPosts)
     if (
@@ -3151,35 +3128,75 @@ function isFree(x, z, currentY, inTown = false) {
 
 // ---- Character (billboard sprite) ----
 // Without a configured sheet, uses an original trainer generated in pixel art.
-function createCharacterTexture(gender) {
-  const path = sheetAvailable(gender) ? SHEETS[gender] : null;
-  if (path) {
-    const t = texLoader.load(
-      path,
-      (t) => {
-        t.magFilter = t.minFilter = THREE.NearestFilter;
-        t.colorSpace = THREE.SRGBColorSpace;
-        removeBackground(t);
-        setFrame("down", 0);
-        dispatchEvent(new Event("trainer:look")); // the start screen's preview
-      },
-      undefined,
-      () => {
-        // asset unavailable: fall back to the original trainer
-        failedSheets.add(gender);
-        if (gender === GENDER) applyGender(GENDER);
-      },
-    );
-    return t;
+// One download per gender and one image (and GPU texture) per look, shared by every trainer with it.
+const sheetImages = new Map();
+function sheetImage(g) {
+  if (!sheetImages.has(g)) {
+    const loading = new Promise((ok, fail) => {
+      const img = new Image();
+      img.onload = () => ok(img);
+      img.onerror = fail;
+      img.src = SHEETS[g];
+    });
+    loading.catch(() => sheetImages.delete(g));
+    sheetImages.set(g, loading);
   }
-  const t = new THREE.CanvasTexture(generateOriginalTrainer(gender, myCap()));
-  t.magFilter = t.minFilter = THREE.NearestFilter;
-  t.colorSpace = THREE.SRGBColorSpace;
-  queueMicrotask(() => {
+  return sheetImages.get(g);
+}
+const lookSheets = new Map();
+const drawnSheets = new Map();
+function drawnSheet(g, cap) {
+  const key = g + cap;
+  if (!drawnSheets.has(key)) drawnSheets.set(key, { source: new THREE.TextureSource(generateOriginalTrainer(g, cap)), cfg: GRID });
+  return drawnSheets.get(key);
+}
+function trainerSheet(g, cap) {
+  if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
+  const key = g + cap;
+  if (!lookSheets.has(key)) {
+    const sheet = sheetImage(g).then((img) => ({ source: new THREE.TextureSource(cleanSheet(img, CROP[g], g, cap)), cfg: CROP[g] }));
+    sheet.catch(() => lookSheets.delete(key));
+    lookSheets.set(key, sheet);
+  }
+  return lookSheets.get(key).catch(() => drawnSheet(g, cap));
+}
+// A trainer's own texture over its look's image; a stand-in keeps trying the sheet until it comes.
+const SHEET_RETRY_MS = 5000;
+function trainerTexture(g, cap, ready) {
+  const tex = new THREE.Texture();
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.cfg = SHEETS[g] ? CROP[g] : GRID;
+  let gone = false,
+    swapping = false,
+    tries = 0;
+  tex.addEventListener("dispose", () => (gone = !swapping));
+  const take = ({ source, cfg }) => {
+    if (gone) return;
+    if (tex.version > 0) {
+      swapping = true;
+      tex.dispose();
+      swapping = false;
+    }
+    tex.source = source;
+    tex.userData.cfg = cfg;
+    tex.version++; // not needsUpdate: that would upload the shared image again
+    ready?.(tex);
+  };
+  const retryLater = () => setTimeout(retry, Math.min(SHEET_RETRY_MS * ++tries, 30000));
+  const retry = () => !gone && trainerSheet(g, cap).then((s) => (s.cfg !== GRID ? take(s) : retryLater()));
+  trainerSheet(g, cap).then((s) => {
+    take(s);
+    if (s.cfg === GRID && SHEETS[g]) retryLater();
+  });
+  return tex;
+}
+function createCharacterTexture(gender) {
+  return trainerTexture(gender, myCap(), (t) => {
+    if (t !== sheetTex) return;
     setFrame("down", 0);
     dispatchEvent(new Event("trainer:look"));
   });
-  return t;
 }
 let sheetTex = createCharacterTexture(GENDER);
 
@@ -3415,8 +3432,7 @@ shadow.rotation.x = -Math.PI / 2;
 scene.add(shadow);
 
 // Replace the sheet's background color (pixel 0,0 of the first frame) with transparent
-function removeBackground(t, cfg = CHARACTER.cfg, gender = GENDER, cap = myCap()) {
-  const img = t.image;
+function cleanSheet(img, cfg, gender, cap) {
   const cv = Object.assign(document.createElement("canvas"), {
     width: img.width,
     height: img.height,
@@ -3437,17 +3453,13 @@ function removeBackground(t, cfg = CHARACTER.cfg, gender = GENDER, cap = myCap()
   }
   recolorCap(d.data, cv.width, gender, cap);
   ctx.putImageData(d, 0, 0);
-  // the sitting row makes the image taller, and a texture already on the GPU can't change size:
-  // dispose of it so the next frame uploads a new one with the new image
-  t.dispose();
-  t.image = withSitFrames(cv, cfg);
-  t.needsUpdate = true;
+  return withSitFrames(cv, cfg);
 }
 
 function setFrame(dir, step, running = false) {
   const img = sheetTex.image;
   if (!img || !img.width) return;
-  const cfg = running && SHEETS[GENDER] ? RUN_CROP[GENDER] : CHARACTER.cfg;
+  const cfg = running && CHARACTER.cfg === CROP[GENDER] ? RUN_CROP[GENDER] : CHARACTER.cfg;
   const { x, y, w, h } = framePos(cfg, dir, step);
   sheetTex.repeat.set(w / img.width, h / img.height);
   sheetTex.offset.set(x / img.width, 1 - (y + h) / img.height);
@@ -4236,26 +4248,10 @@ function createOther(p) {
   if (others.has(p.id)) removeOther(p.id);
   const g = p.gender === "female" ? "female" : "male";
   const cap = capOf(p.cap) ?? SHEET_CAP[g]; // none sent: the cap that trainer is drawn with (red cap, white beanie)
-  const available = sheetAvailable(g);
-  const tex = available
-    ? texLoader.load(
-        SHEETS[g],
-        () => {
-          removeBackground(tex, CROP[g], g, cap);
-          setFrameTex(tex, CROP[g], o.dir, o.step);
-        },
-        undefined,
-        () => {
-          failedSheets.add(g);
-          o.cfg = GRID;
-          tex.dispose(); // a different size from the sheet: a new texture on the GPU
-          tex.image = generateOriginalTrainer(g, cap);
-          tex.needsUpdate = true;
-        },
-      )
-    : new THREE.CanvasTexture(generateOriginalTrainer(g, cap));
-  tex.magFilter = tex.minFilter = THREE.NearestFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const tex = trainerTexture(g, cap, (t) => {
+    o.cfg = t.userData.cfg;
+    setFrameTex(t, o.cfg, o.dir, o.step);
+  });
   const mesh = new THREE.Mesh(
     characterGeo,
     litAround(
@@ -4282,7 +4278,7 @@ function createOther(p) {
     mesh,
     feet: useFeetDepth(mesh),
     tex,
-    cfg: available ? CROP[g] : GRID,
+    cfg: tex.userData.cfg,
     target: new THREE.Vector3(p.x, 0, p.z),
     dir: p.dir || "down",
     step: p.step || 0,
@@ -4363,7 +4359,6 @@ async function checkBuild() {
   buildChecking = false;
 }
 setInterval(checkBuild, BUILD_CHECK_MS);
-let pendingPassword = ""; // typed after /admin, saved only if the server accepts it
 let kicked = false; // kicked or banned: stay out instead of reconnecting
 // one character per browser: every tab here sends the same random id, and the newest one takes over
 function newPlayerKey() {
@@ -4400,11 +4395,7 @@ function connect() {
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
     if (fishing.spot()) sendFish(fishing.spot().target); // reconnected (or reloaded) with the line out
-    // a saved admin logs in again quietly, so everyone sees the admin badge
-    let password = "";
-    try { password = localStorage.getItem("admin-password") || ""; } catch {}
-    if (password) sock.send(JSON.stringify({ t: "auth", password, quiet: true }));
-    // and so does a contributor who logged in with GitHub before
+    // a contributor who logged in with GitHub before (the admin's session is a cookie: it came with the connection)
     const session = githubSession();
     if (session) sock.send(JSON.stringify({ t: "github", session }));
   };
@@ -4452,8 +4443,10 @@ function connect() {
       // what was said before we arrived, one list per scope (also on reconnect, so start clean)
       const list = chatList(m.scope);
       list.replaceChildren();
+      unseenBelow.set(list, 0);
       m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs, c.n, { at: c.at, scope: m.scope, old: true }));
       list.scrollTop = list.scrollHeight;
+      drawNewMsgs();
     }
     else if (m.t === "radio") receiveCommand(m.command);
     else if (m.t === "ttt") ttt.setGame(m.game);
@@ -4479,7 +4472,7 @@ function connect() {
       addToHistory("system", m.msg);
     } else if (m.t === "who") showWho(m);
     else if (m.t === "admin") {
-      if (m.id === myId) meAdmin = true;
+      if (m.id === myId) rememberAdmin();
       const o = others.get(m.id);
       if (o) o.admin = true;
     }
@@ -4505,10 +4498,14 @@ function connect() {
     }
     else if (m.t === "news") news.changed();
     else if (m.t === "admin-ok") {
-      // the server accepted the password typed after /admin: keep it and reload to show the controls
-      try { localStorage.setItem("admin-password", pendingPassword); } catch {}
-      addToHistory("system", "admin ok");
+      // the room asks this tab to reload (it runs an old build, see outOfThePond in worker/index.js)
       setTimeout(() => location.reload(), 600);
+    } else if (m.t === "admin-off") {
+      const o = others.get(m.id);
+      if (o) o.admin = false;
+    } else if (m.t === "admin-out") {
+      forgetAdmin();
+      addToHistory("system", "your admin session ended: type /admin to log in again");
     } else if (m.t === "goto") {
       // the room put you somewhere (the spawn: your spot was in the pond, or the admin sent you back)
       if (Number.isFinite(m.x) && Number.isFinite(m.z) && mySeat < 0) {
@@ -4636,11 +4633,9 @@ if (MULTIPLAYER) {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && ws?.readyState === 1) ws.send("ping");
   });
-  // radio admin commands go to the server, with the saved password
+  // radio admin commands go to the server, which knows the admin's connection
   connectRadioToServer((idx) => {
-    let password = "";
-    try { password = localStorage.getItem("admin-password") || ""; } catch {}
-    if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "radio", idx, password }));
+    if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "radio", idx }));
   });
 }
 
@@ -4680,7 +4675,8 @@ function updateOthers(dt) {
     // on the ground, facing the way they stood (walking or a bench gets them up)
     if (o.ground && (seat || o.step)) o.ground = false;
     const grounded = o.ground && setSitFrameTex(o.tex, o.dir);
-    if (!grounded) setFrameTex(o.tex, running ? RUN_CROP[o.gender] : o.cfg, seat ? seat.dir : o.dir, seat ? 0 : o.step);
+    const cfg = running ? RUN_CROP[o.gender] : o.cfg;
+    if (!grounded) setFrameTex(o.tex, cfg, seat ? seat.dir : o.dir, seat ? 0 : o.step % cfg.steps);
     m.userData.lift = running && o.gender === "male" ? 0.8 : 0; // the male run frames sit higher in their cell
     m.position.y -= m.userData.lift;
     // standing still: on the standing frame, a moment after the last step arrived
@@ -4700,6 +4696,31 @@ function updateOthers(dt) {
 const elMsgs = document.querySelector("#msgs");
 const elMsgsLocal = document.querySelector("#msgs-local");
 const chatList = (scope) => (scope === "local" ? elMsgsLocal : elMsgs);
+// lines that came in below while you were reading old ones, per room chat; the pill shows the open one's
+const elNewMsgs = document.querySelector("#new-msgs");
+const unseenBelow = new Map([[elMsgs, 0], [elMsgsLocal, 0]]);
+const nearBottom = (list) => list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+function drawNewMsgs() {
+  const list = [elMsgs, elMsgsLocal].find((l) => !l.hidden);
+  const n = list ? unseenBelow.get(list) : 0;
+  elNewMsgs.hidden = !n;
+  if (n) elNewMsgs.textContent = `\u2193 ${n > 60 ? "60+" : n} new message${n === 1 ? "" : "s"}`;
+}
+for (const list of unseenBelow.keys()) {
+  // down at the newest line (by scrolling or by the pill): nothing left unseen
+  list.addEventListener("scroll", () => {
+    if (unseenBelow.get(list) && nearBottom(list)) unseenBelow.set(list, 0), drawNewMsgs();
+  }, { passive: true });
+  // a tab switch shows the other list
+  new MutationObserver(drawNewMsgs).observe(list, { attributes: true, attributeFilter: ["hidden"] });
+}
+elNewMsgs.addEventListener("click", () => {
+  const list = [elMsgs, elMsgsLocal].find((l) => !l.hidden);
+  if (!list) return;
+  list.scrollTop = list.scrollHeight;
+  unseenBelow.set(list, 0);
+  drawNewMsgs();
+});
 const chatTime = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const elInput = document.querySelector("#msg");
 const bubbles = new Map(); // owner (mesh) -> { el, until }
@@ -4792,6 +4813,9 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date
     mentionText(t, parts);
     // someone else named you: highlighted for you only
     if (mentionsMe(parts) && id !== myId && id !== "me") d.classList.add("mention");
+    // your own line: highlighted for you only, so you find it among the others
+    // (by this connection, or by your account for lines from before a reload)
+    if (id === myId || id === "me" || (n >= 0 && n === social.myAccount())) d.classList.add("mine");
   }
   // the name line: the name on the left, the time on the right
   const when = Object.assign(document.createElement("time"), { dateTime: new Date(at).toISOString(), textContent: chatTime(at) });
@@ -4799,10 +4823,11 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date
   head.append(s, when);
   d.append(head, t);
   // follow new messages only if already at the bottom (don't yank someone reading old ones)
-  const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  const atBottom = nearBottom(list);
   list.append(d);
   while (list.children.length > 60) list.firstChild.remove();
   if (atBottom || name === NAME) list.scrollTop = list.scrollHeight;
+  else if (!old) unseenBelow.set(list, unseenBelow.get(list) + 1), drawNewMsgs();
   if (!old && name !== "system") social.roomLine(scope === "local" ? "local" : "global");
 }
 
@@ -4827,7 +4852,20 @@ function showBubble(owner, text, mention = false) {
 
 // ---- Admin: click a name (above a trainer or in the chat) to kick or ban ----
 let IS_ADMIN = false;
-try { IS_ADMIN = !!localStorage.getItem("admin-password"); } catch {}
+// "admin" only says which buttons to show: the room checks the session cookie, which no script can read
+try { IS_ADMIN = localStorage.getItem("admin") === "1"; } catch {}
+// the room said this connection is the admin's: show the controls, whatever this browser had saved
+function rememberAdmin() {
+  try { localStorage.setItem("admin", "1"); } catch {}
+  IS_ADMIN = meAdmin = true;
+  document.querySelector("#admin").hidden = false;
+}
+function forgetAdmin() {
+  try { localStorage.removeItem("admin"); } catch {}
+  IS_ADMIN = meAdmin = false;
+  modMenu.hidden = true;
+  document.querySelector("#admin").hidden = true;
+}
 const modMenu = Object.assign(document.createElement("div"), { id: "mod-menu", className: "glass", hidden: true });
 document.body.append(modMenu);
 // A click on a name: whose it is now (they may have logged in since that chat line), then the profile
@@ -4842,10 +4880,8 @@ function nameClicked(e, id, seen) {
 }
 function openModMenu(e, id, name, who) {
   e.stopPropagation();
-  let password = "";
-  try { password = localStorage.getItem("admin-password") || ""; } catch {}
   // ask the server who this is (IP tag and other names); the answer fills the menu in (showWho)
-  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "who", id, password }));
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "who", id }));
   modMenu.dataset.id = id;
   modMenu.replaceChildren(
     Object.assign(document.createElement("b"), { textContent: name }),
@@ -4858,9 +4894,7 @@ function openModMenu(e, id, name, who) {
     ...["spawn", "kick", "ban"].map((action) => {
       const b = Object.assign(document.createElement("button"), { type: "button", textContent: action === "spawn" ? "to spawn" : action });
       b.addEventListener("click", () => {
-        let password = "";
-        try { password = localStorage.getItem("admin-password") || ""; } catch {}
-        if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "mod", action, id, password }));
+        if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "mod", action, id }));
         modMenu.hidden = true;
       });
       return b;
@@ -5091,8 +5125,11 @@ function unlockMentionAudio() {
 }
 addEventListener("pointerdown", unlockMentionAudio, { once: true });
 addEventListener("keydown", unlockMentionAudio, { once: true });
+function alertsMuted() {
+  try { return localStorage.getItem("alerts-muted") === "1"; } catch { return false; }
+}
 function playMentionPing() {
-  if (isMuted() || !mentionAudio) return;
+  if (alertsMuted() || !mentionAudio) return;
   try {
     if (mentionAudio.state === "suspended") mentionAudio.resume().catch(() => {});
     if (mentionAudio.state !== "running") return;
@@ -5148,8 +5185,13 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   if (/^\/github$/i.test(text)) return startGithubLogin();
   if (/^\/github (out|logout)$/i.test(text)) return githubLogout();
   if (/^\/logout$/i.test(text)) {
-    try { localStorage.removeItem("admin-password"); } catch {}
-    location.reload();
+    fetch("/api/admin/logout", { method: "POST" })
+      .then((r) => {
+        if (!r.ok) throw new Error();
+        forgetAdmin(); // only now: if it failed, the session still holds
+        location.reload();
+      })
+      .catch(() => addToHistory("system", "could not log out, try /logout again"));
     return;
   }
   // the box stays open to keep talking; Enter on an empty box (or Esc) goes back to walking
@@ -5159,9 +5201,7 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   }
   // admin: /unban lifts every ban (kick and ban are on the names, see openModMenu)
   if (/^\/unban$/i.test(text) && MULTIPLAYER && ws?.readyState === 1) {
-    let password = "";
-    try { password = localStorage.getItem("admin-password") || ""; } catch {}
-    ws.send(JSON.stringify({ t: "mod", action: "unban", password }));
+    ws.send(JSON.stringify({ t: "mod", action: "unban" }));
     return;
   }
   if (social.sendChat(text)) return; // a private chat's tab is open: it goes to that friend only
@@ -5191,12 +5231,20 @@ function closeAdminLogin() {
   adminPw.value = "";
   adminLogin.hidden = true;
 }
-adminLogin.addEventListener("submit", (e) => {
+adminLogin.addEventListener("submit", async (e) => {
   e.preventDefault();
-  pendingPassword = adminPw.value;
+  const password = adminPw.value;
   closeAdminLogin();
-  if (pendingPassword && ws?.readyState === 1)
-    ws.send(JSON.stringify({ t: "auth", password: pendingPassword }));
+  if (!password) return;
+  try {
+    const r = await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+    if (!r.ok) return addToHistory("system", (await r.json().catch(() => ({}))).error || "could not log in");
+    try { localStorage.setItem("admin", "1"); } catch {}
+    addToHistory("system", "admin ok");
+    setTimeout(() => location.reload(), 600); // connects again with the session, and shows the controls
+  } catch {
+    addToHistory("system", "could not log in, try again");
+  }
 });
 adminLogin.querySelector("[data-cancel]").addEventListener("click", closeAdminLogin);
 adminPw.addEventListener("keydown", (e) => e.key === "Escape" && closeAdminLogin());
@@ -5323,8 +5371,22 @@ const wall = setupWall({
   getGender: () => GENDER,
   isAdmin: () => IS_ADMIN,
   getSession: githubSession, // a logged-in writer's notes carry their account (the room checks the session)
-  // a writer's name on the wall: their profile (an account's if they wrote it logged in, else their name and look)
-  openAuthor: ({ name, gender, n }) => social.openProfile(n, { name, gender }),
+  // a writer's name on the wall: their profile (with who they are in the room now, when they wrote it logged in)
+  openAuthor: ({ name, gender, n, at }) => {
+    const myN = social.myAccount();
+    let seen = { name, gender, at };
+    if (n >= 0) {
+      if (myN === n) seen = { id: myId, name: NAME, color: COLOR, gender: GENDER, cap: myCap(), online: true, n };
+      else {
+        const found = [...others.entries()].find(([, o]) => o.n === n);
+        if (found) {
+          const [id, o] = found;
+          seen = { id, name: o.name || name, color: o.color, gender: o.gender, cap: o.cap, prs: o.prs, online: true, n };
+        }
+      }
+    } // a guest is never looked for in the room: only the name would match, and anyone can use that name
+    social.openProfile(n, seen);
+  },
 });
 // Which side the chat is on: the right, or the left with the cards mirrored (index.html, body.chat-left).
 // Only for you, remembered.
@@ -5987,6 +6049,34 @@ async function travel(portal) {
   travelFade.classList.remove("on");
   travelling = false;
 }
+// walking into a part of a scene (the main street, the pond, the park, the Lago): its name shows for a
+// moment at the top of the screen. Only once you have stayed there a little (no flicker on a line), never
+// while seated (the rides cross the whole town), and a place shown less than a minute ago stays quiet.
+const placeCard = Object.assign(document.createElement("div"), { id: "place-card", ariaHidden: "true" });
+placeCard.append(document.createElement("b"), document.createElement("small"));
+placeCard.addEventListener("animationend", () => placeCard.classList.remove("on"));
+document.body.append(placeCard);
+const elPauseScreen = document.querySelector("#enter");
+const PLACE_SETTLE_MS = 800;
+const PLACE_QUIET_MS = 60_000;
+const placeShownAt = new Map(); // place id -> when its name last showed
+let placeHere = null, placeHereSince = 0, placeLastShown = null;
+function updatePlaceCard(now) {
+  if (travelling || mySeat >= 0 || !elPauseScreen.hidden) return;
+  const place = placeAt(sceneId, pos.x, pos.z);
+  if (!place) return;
+  if (place.id !== placeHere) return void ((placeHere = place.id), (placeHereSince = now));
+  if (place.id === placeLastShown || now - placeHereSince < PLACE_SETTLE_MS) return;
+  placeLastShown = place.id;
+  if (now - (placeShownAt.get(place.id) ?? -Infinity) < PLACE_QUIET_MS) return;
+  placeShownAt.set(place.id, now);
+  placeCard.firstChild.textContent = place.name;
+  placeCard.lastChild.textContent = place.scene;
+  placeCard.classList.remove("on");
+  void placeCard.offsetWidth; // start the animation again
+  placeCard.classList.add("on");
+}
+
 // near a portal, a hint over it says where it goes
 function updatePortalHint() {
   let near = null;
@@ -6045,6 +6135,7 @@ const fishing = createFishing({
   onChange: (target) => sendFish(target),
   context: () => ({ scene: sceneId, night: dayAmount < 0.35, raining: rainAmount >= 0.35 }),
   titlePrefix: () => (unreadMentions > 0 ? `(${unreadMentions}) ` : ""),
+  alertsMuted,
 });
 // tells the room your line is out (where the bobber is) or back in, so the others see it; the
 // timer stays yours. A function declaration: createFishing above may call it while it starts
@@ -6286,7 +6377,7 @@ if (import.meta.env.DEV) {
       catRideUpdate,
       resolveRideTarget,
       getTimeMode: () => timeMode,
-      getCyclePhase: cyclePhase,
+      getCyclePhase: () => (timeMode === "real" ? realPhase() : cyclePhase()),
       getCycleDurationMs: () => cycleDurationMs,
       setCycleDuration,
       getLook: () => currentLook,
@@ -6404,7 +6495,7 @@ function loop() {
   slide.x = Math.abs(slide.x * k) < 0.01 ? 0 : slide.x * k;
   slide.z = Math.abs(slide.z * k) < 0.01 ? 0 : slide.z * k;
   sprite.position.set(pos.x + slide.x, pos.y, pos.z + slide.z);
-  if (running && GENDER === "male") sprite.position.y -= 0.8;
+  if (running && GENDER === "male" && CHARACTER.cfg === CROP.male) sprite.position.y -= 0.8;
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
   shadow.visible = mySeat < 0; // would float under the hanging feet
   const zoomHere = zoomNow(); // the same in every scene
@@ -6417,6 +6508,7 @@ function loop() {
   if (quality.ambient) updateOwls();
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   updatePortalHint();
+  updatePlaceCard(now);
   updateFishing();
   updateFarm();
   updateCats();
@@ -6436,6 +6528,21 @@ function loop() {
   updateShadowLamps(sprite.position, dt); // which lamps cast a shadow: the nearest ones
   updateLampShadows([...(riding ? [] : [sprite]), ...(sceneId === HOME ? [capy.mesh, lucario.mesh] : []), ...movers]); // not the cats or the owls (outOfLampShadows)
   renderer.render(scene, camera);
+  if (pendingShot) {
+    pendingShot = false;
+    const flash = document.querySelector("#shot-flash");
+    if (flash) {
+      flash.classList.add("on");
+      requestAnimationFrame(() => flash.classList.remove("on"));
+    }
+    renderer.domElement.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      Object.assign(document.createElement("a"), { href: url, download: `lofi-lobby-${stamp}.png` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
   updateNameTags();
   updateBubbles();
   emotes.update();

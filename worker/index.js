@@ -20,10 +20,9 @@
 //                     { t: "github-out" }   (forget that session)
 //                     accounts, profiles, friends and private chat: see worker/social.js
 //                     { t: "rps", action, ... }   (rock, paper, scissors with someone nearby: see worker/rps.js)
-//                     { t: "radio", idx, password }   (admin)
-//                     { t: "auth", password, quiet }   (admin login: admin-ok or an error; quiet = on reconnect, no admin-ok)
-//                     { t: "who", id, password }   (admin: who is this player)
-//                     { t: "mod", action: "kick"|"ban"|"unban", id, password }   (admin)
+//                     { t: "radio", idx }   (admin: the connection carries the session cookie, see worker/admin.js)
+//                     { t: "who", id }   (admin: who is this player)
+//                     { t: "mod", action: "kick"|"ban"|"unban"|"spawn", id }   (admin)
 //                     "ping" -> edge auto-responds "pong" (without waking the Durable Object)
 //   server -> client: { t: "you", id, v, now, token } (now: the room's clock, for what everyone must see at the same moment;
 //                                                     token: only this connection knows it, for /api/leave) | { t: "state", players: [...] }
@@ -61,11 +60,13 @@
 //                     { t: "replaced" } (the same browser entered again, in another tab: the server closes this
 //                                        one; don't reconnect until the player asks to play here)
 //                     { t: "admin", id } (that player logged in as admin; players and chat also carry admin: true)
+//                     { t: "admin-out" } (this connection's admin session ended) | { t: "admin-off", id } (that player's did)
 //   POST /api/leave   { id, token } (pagehide beacon: closes that socket immediately using its per-connection token)
 //
 // Security (the client is public, so nothing coming from it is trusted):
 //  - max message size, per-connection rate limit, max players per room
-//  - admin password only on the server (ADMIN_PASSWORD secret), constant-time compare,
+//  - admin password only on the server (ADMIN_PASSWORD secret), constant-time compare on the login;
+//    the browser keeps a session in an HttpOnly cookie, never the password (worker/admin.js);
 //    few attempts per connection
 //  - allowed origins (ALLOWED_ORIGINS) so other sites can't use this server
 //  - per IP: few connections, shared chat budget, admin lockout, progressive mute for spam
@@ -87,7 +88,7 @@
 //   PATCH /api/notes/name { name, gender, key }  the writer changed their name: their notes take the new one
 //     ("owned:<owner hash>" lists the ids of each wall key's notes; built from a scan the first time)
 //   POST /api/notes/<id>/claim  the admin takes a note nobody owns (written before wall keys existed)
-//   DELETE /api/notes/<id>  the writer (X-Wall-Key header) or the admin (password in the Authorization header)
+//   DELETE /api/notes/<id>  the writer (X-Wall-Key header) or the admin (session cookie)
 // A note belongs to whoever holds its "wall key" (random, kept in the writer's browser; the note stores its hash).
 // New, edited and deleted notes (and replies) also go out on the WebSocket:
 //   { t: "note", note } | { t: "note-edit", note } | { t: "note-del", id } | { t: "note-like", id, likes }
@@ -99,7 +100,8 @@
 // No IP, name or chat text is stored: a visitor is a hash of IP + day, only good for counting uniques.
 //   blob1 event ("join"|"leave"|"chat"), blob2 gender, blob3 country, blob4 visitor
 //   double1 players online, double2 seconds in the room (leave)
-// /api/stats (admin password in the Authorization header) reads them back through the SQL API
+// POST /api/admin/login { password } and POST /api/admin/logout give and take the admin session cookie.
+// /api/stats (admin session cookie) reads them back through the SQL API
 // (CF_ACCOUNT_ID and CF_API_TOKEN secrets) for public/stats.html.
 
 const MAX_PLAYERS = 100;
@@ -171,7 +173,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], other: [10, 1] };
+const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], farm: [8, 1], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -202,6 +204,7 @@ const HEARTBEAT_TIMEOUT_MS = 120_000; // > 60s background tab timer throttling
 const PLAYER_KEY = /^[a-z0-9-]{16,64}$/i;
 const HELLO_TIMEOUT_MS = 15_000; // pre-hello sockets cannot hold room slots via edge pings
 const LEAVE_BYTES = 256;
+const LOGIN_BYTES = 1024;
 
 // RFC 6455 forbids passing reserved close codes (1005, 1006, 1015) to ws.close()
 function safeClose(ws, code = 1000, reason = "") {
@@ -218,9 +221,10 @@ import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
 import { FARM, installFarm } from "./farm.js";
 import { Accounts, primaryEmail } from "./accounts.js";
+import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
-import { NEWS_FORMAT, NEWS_FRESH_MS, mergedPulls, topContributors, webhookSigned } from "./news.js";
+import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
 
 const DIRS = ["down", "up", "left", "right"];
 const cleanText = (s, max) =>
@@ -327,6 +331,7 @@ export class Room {
     this.pondReloads = new Map(); // ip -> when a tab standing in the pond was last told to reload
     // accounts and sessions, in D1; the repository's owner is account 0
     this.accounts = new Accounts(env.DB, state.storage, String(env.GITHUB_REPO || "").split("/")[0].toLowerCase());
+    this.adminSessions = new AdminSessions(state.storage, env.ADMIN_PASSWORD);
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
@@ -349,10 +354,7 @@ export class Room {
   }
 
   async stats(req) {
-    const ip = req.headers.get("CF-Connecting-IP") || "local";
-    const password = (req.headers.get("Authorization") || "").replace(/^Bearer /, "");
-    const check = await this.checkAdmin(ip, password);
-    if (!check.ok) return Response.json({ error: check.msg }, { status: 401 });
+    if (!(await this.adminSessions.find(sessionOf(req)))) return Response.json({ error: "log in as the admin" }, { status: 401 });
     if (!this.env.CF_ACCOUNT_ID || !this.env.CF_API_TOKEN) return Response.json({ error: "stats not set up" }, { status: 501 });
     const out = { online: this.openSockets().length };
     await Promise.all(Object.entries(STATS_QUERIES).map(async ([key, sql]) => {
@@ -458,9 +460,7 @@ export class Room {
       if (!reply) return json({ error: "this reply is gone" }, 404);
       const isOwner = Boolean(owner && reply.owner && equal(owner, reply.owner));
       if (!isOwner) {
-        if (!req.headers.get("Authorization")) return json({ error: "this reply is not yours" }, 403);
-        const check = await this.checkAdmin(ip, (req.headers.get("Authorization") || "").replace(/^Bearer /, ""));
-        if (!check.ok) return json({ error: check.msg }, 401);
+        if (!(await this.adminSessions.find(sessionOf(req)))) return json({ error: "this reply is not yours" }, 403);
       } else if (ban > Date.now()) {
         return json({ error: "you are banned" }, 403);
       }
@@ -583,8 +583,7 @@ export class Room {
     // the only way left to tell whose it was is to ask, and the admin is who gets asked.
     const claim = path.match(/^\/api\/notes\/(note:\d{15}-[a-z0-9]{6})\/claim$/);
     if (req.method === "POST" && claim) {
-      const check = await this.checkAdmin(ip, (req.headers.get("Authorization") || "").replace(/^Bearer /, ""));
-      if (!check.ok) return json({ error: check.msg }, 401);
+      if (!(await this.adminSessions.find(sessionOf(req)))) return json({ error: "log in as the admin" }, 401);
       const owner = await ownerOf(req.headers.get("X-Wall-Key"));
       const note = await this.state.storage.get(claim[1]);
       if (!note) return json({ error: "this note is gone" }, 404);
@@ -595,13 +594,11 @@ export class Room {
       return json({ note: shown(claim[1], { ...note, owner }, owner) });
     }
     if (req.method === "DELETE" && del) {
-      // the writer (their wall key) or the admin (password, same lockout as everywhere)
+      // the writer (their wall key) or the admin (session cookie)
       const owner = await ownerOf(req.headers.get("X-Wall-Key"));
       const note = await this.state.storage.get(del[1]);
       if (!(owner && note?.owner && equal(owner, note.owner))) {
-        if (owner && !req.headers.get("Authorization")) return json({ error: "this note is not yours" }, 403);
-        const check = await this.checkAdmin(ip, (req.headers.get("Authorization") || "").replace(/^Bearer /, ""));
-        if (!check.ok) return json({ error: check.msg }, 401);
+        if (!(await this.adminSessions.find(sessionOf(req)))) return json({ error: "this note is not yours" }, 403);
       }
       let total = await this.noteCount();
       if (await this.state.storage.delete(del[1])) await this.state.storage.put("note-count", (total = Math.max(0, total - 1)));
@@ -690,6 +687,7 @@ export class Room {
 
   // daily cron: keep every finished day (of the last 80) in storage, forever
   async archive() {
+    await this.adminSessions.sweep();
     // the wall's "last note" marks are only needed for a minute: don't keep IPs around
     const marks = await this.state.storage.list({ prefix: "note-at:" });
     const stale = [...marks].filter(([, at]) => at < Date.now() - NOTE_EVERY_MS).map(([k]) => k);
@@ -723,10 +721,14 @@ export class Room {
     if (path === "/api/stats") return this.stats(req);
     if (path.startsWith("/api/notes")) return this.notes(req);
     if (path === "/api/leave") return this.leaveByBeacon(req);
+    if (path === "/api/admin/login") return this.adminLogin(req);
+    if (path === "/api/admin/logout") return this.adminLogout(req);
     if (path === "/api/news") return this.news();
     if (path === "/api/github") return this.githubHook(req);
     if (path === "/internal/archive") { await this.archive(); return new Response("ok"); }
     if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
+    // the admin session's storage key, never the session itself; before the counts below, which nothing may come after
+    const adm = await this.adminSessions.find(sessionOf(req));
     const active = this.openSockets();
     if (active.length >= MAX_PLAYERS) return new Response("room is full", { status: 503 });
     const ip = req.headers.get("CF-Connecting-IP") || "local";
@@ -743,7 +745,7 @@ export class Room {
     // hibernation: the DO can sleep with connections open; each player's
     // state lives on its own socket (serializeAttachment)
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ id, leaveToken, connectedAt, name: "trainer", gender: "male", color: "", x: 0, z: 0, dir: "down", step: 0, seat: -1, ip, room,
+    server.serializeAttachment({ id, leaveToken, connectedAt, name: "trainer", gender: "male", color: "", x: 0, z: 0, dir: "down", step: 0, seat: -1, ip, room, ...(adm && { adm, admin: true }),
       country: String(req.cf?.country || "").slice(0, 2), visitor: await visitorOf(ip) });
     await this.ensureHeartbeatAlarm();
     // v: the deploy that is running. A tab that reconnects and sees another one reloads itself.
@@ -931,6 +933,7 @@ export class Room {
       this.stat("join", p);
       outOfThePond(); // before anyone sees them there
       say({ t: "joined", player: this.public(p) }, ws);
+      if (p.admin) ws.send(JSON.stringify({ t: "admin", id: p.id }));
       await this.rememberName(p);
       // after hello, so the room knows which beds are this browser's
       if (room === FARM) await this.farmJoin(ws);
@@ -1091,16 +1094,10 @@ export class Room {
     } else if (m.t === "dm" || SOCIAL.includes(m.t)) {
       await this.socialMessage(ws, p, m);
     } else if (m.t === "auth") {
-      if (!(await this.isAdmin(ws, p, m.password))) return;
-      // everyone sees who the admin is (badge over the name, colour in the chat)
-      const current = ws.deserializeAttachment();
-      if (!current || current.left || ws.readyState !== 1) return;
-      current.admin = true;
-      ws.serializeAttachment(current);
-      say({ t: "admin", id: current.id });
-      if (!m.quiet) ws.send(JSON.stringify({ t: "admin-ok" }));
+      // only a tab from before the session cookie sends this: it reloads (no admin right is given)
+      ws.send(JSON.stringify({ t: "admin-ok" }));
     } else if (m.t === "who") {
-      if (!(await this.isAdmin(ws, p, m.password))) return;
+      if (!(await this.isAdmin(ws, p))) return;
       const all = this.openSockets().map((w) => w.deserializeAttachment()).filter(Boolean);
       const target = all.find((q) => q.id === cleanText(m.id, 16));
       if (!target) return;
@@ -1109,10 +1106,10 @@ export class Room {
       const sameTag = all.filter((q) => q.ip === target.ip && q.id !== target.id).map((q) => q.name);
       ws.send(JSON.stringify({ t: "who", id: target.id, tag, names, sameTag }));
     } else if (m.t === "mod") {
-      if (!(await this.isAdmin(ws, p, m.password))) return;
+      if (!(await this.isAdmin(ws, p))) return;
       await this.moderate(ws, m.action, cleanText(m.id, 16));
     } else if (m.t === "radio") {
-      if (!(await this.isAdmin(ws, p, m.password))) return;
+      if (!(await this.isAdmin(ws, p))) return;
       const command = { idx: Math.max(0, Math.min(999, m.idx | 0)), at: Date.now() };
       await this.state.storage.put("radio", command);
       this.broadcast({ t: "radio", command });
@@ -1296,7 +1293,7 @@ export class Room {
       all.push(...list);
       for (const pr of list) {
         const login = typeof pr?.user?.login === "string" ? pr.user.login.toLowerCase() : "";
-        if (pr?.merged_at && GH_LOGIN.test(login)) counts[login] = (counts[login] || 0) + 1;
+        if (pr?.merged_at && GH_LOGIN.test(login) && !isBundle(pr)) counts[login] = (counts[login] || 0) + 1;
       }
       if (list.length < 100) break;
     }
@@ -1360,12 +1357,48 @@ export class Room {
     return fallback;
   }
 
-  // failures counted per IP in storage, so reconnecting doesn't reset them
-  async isAdmin(ws, p, password) {
-    const check = await this.checkAdmin(p.ip, password);
-    if (!check.ok) ws.send(JSON.stringify({ t: "error", msg: check.msg }));
-    return check.ok;
+  // Is this connection still the admin's? Asked again on every action: a session ends or is logged out
+  // while its connections stay open.
+  async isAdmin(ws, p) {
+    if (await this.adminSessions.holds(p.adm)) return true;
+    this.dropAdmin(ws);
+    return false;
   }
+  // this connection is not the admin's any more: its right, and the badge the others see
+  dropAdmin(ws) {
+    const p = ws.deserializeAttachment();
+    if (p?.adm) {
+      delete p.adm;
+      delete p.admin;
+      ws.serializeAttachment(p);
+      this.broadcast({ t: "admin-off", id: p.id }, ws, roomOf(p));
+    }
+    try { ws.send(JSON.stringify({ t: "admin-out" })); } catch {}
+  }
+  // ends the session a browser sent, and takes the right from every connection that came with it
+  async endAdminSession(req) {
+    const key = await this.adminSessions.close(sessionOf(req));
+    if (!key) return;
+    for (const ws of this.openSockets()) if (ws.deserializeAttachment()?.adm === key) this.dropAdmin(ws);
+  }
+  async adminLogin(req) {
+    const ip = req.headers.get("CF-Connecting-IP") || "local";
+    if (!this.allowed({ ip }, "auth")) return Response.json({ error: "slow down" }, { status: 429 });
+    // the length has to be said (a streamed body says none): nothing bigger is ever read
+    const size = Number(req.headers.get("Content-Length"));
+    if (!(size > 0 && size <= LOGIN_BYTES)) return Response.json({ error: "bad request" }, { status: 400 });
+    let m;
+    try { m = JSON.parse(await req.text()); } catch { return Response.json({ error: "bad request" }, { status: 400 }); }
+    const check = await this.checkAdmin(ip, m?.password);
+    if (!check.ok) return Response.json({ error: check.msg }, { status: 401 });
+    await this.endAdminSession(req); // the cookie is about to be replaced: its session would be left with no way to log out
+    return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(await this.adminSessions.open()), "Cache-Control": "no-store" } });
+  }
+  async adminLogout(req) {
+    await this.endAdminSession(req);
+    return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(""), "Cache-Control": "no-store" } });
+  }
+  // the password, on a login only; failures counted per IP in storage, so reconnecting doesn't reset them
   async checkAdmin(ip, password) {
     // bump the "v3" prefix to drop every stored lock
     const lockKey = "admin-fail-v3:" + ip;
@@ -1706,7 +1739,7 @@ export default {
   },
   async fetch(req, env) {
     const url = new URL(req.url);
-    // stats: the room's Durable Object checks the admin password (same lockout as the game)
+    // stats: the room's Durable Object checks the admin session
     if (url.pathname === "/api/stats") {
       if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
       return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
@@ -1717,8 +1750,8 @@ export default {
       return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
     }
     if (url.pathname === "/api/github") return env.ROOM.get(env.ROOM.idFromName(HOME)).fetch(req);
-    // pagehide beacon: immediate cleanup when closing the tab or browser
-    if (url.pathname === "/api/leave") {
+    // pagehide beacon (immediate cleanup when closing the tab or browser) and the admin's login and logout
+    if (url.pathname === "/api/leave" || url.pathname === "/api/admin/login" || url.pathname === "/api/admin/logout") {
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       const origin = req.headers.get("Origin");
       const ok = [url.origin, ...(env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)];

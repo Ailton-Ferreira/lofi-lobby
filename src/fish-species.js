@@ -3,13 +3,13 @@ export const FISH_H = 12;
 export const OUTLINE = "#1b1b24";
 
 export const SPECIES = [
-  { id: "perch", name: "pond perch", label: "a pond perch", hint: "" },
-  { id: "koi", name: "golden koi", label: "a golden koi", hint: "25+ min" },
-  { id: "moonfish", name: "moonfish", label: "a moonfish", hint: "at night" },
-  { id: "sunfish", name: "sunfish", label: "a sunfish", hint: "by day" },
-  { id: "raincat", name: "rain catfish", label: "a rain catfish", hint: "in the rain" },
-  { id: "trout", name: "lake trout", label: "a lake trout", hint: "at the Lago" },
-  { id: "boot", name: "old boot", label: "an old boot", hint: "rare" },
+  { id: "perch", name: "pond perch", label: "a pond perch", hint: "", clue: "Always hungry, no matter the hour or sky." },
+  { id: "koi", name: "golden koi", label: "a golden koi", hint: "25+ min", clue: "Only true patience lures its golden shimmer." },
+  { id: "moonfish", name: "moonfish", label: "a moonfish", hint: "at night", clue: "It rises when the town lamps glow and stars come out." },
+  { id: "sunfish", name: "sunfish", label: "a sunfish", hint: "by day", clue: "Chases warm sunbeams across the bright water." },
+  { id: "raincat", name: "rain catfish", label: "a rain catfish", hint: "in the rain", clue: "Loves the sound of raindrops drumming on the surface." },
+  { id: "trout", name: "lake trout", label: "a lake trout", hint: "at the Lago", clue: "Prefers wider waters fed by roaring waterfalls." },
+  { id: "boot", name: "old boot", label: "an old boot", hint: "rare", clue: "Someone's lost shoe, drifted in on a quick cast." },
 ];
 
 const BY_ID = new Map(SPECIES.map((s) => [s.id, s]));
