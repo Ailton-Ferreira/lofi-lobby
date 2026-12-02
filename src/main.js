@@ -221,6 +221,9 @@ renderer.shadowMap.type = THREE.BasicShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 
+let pendingShot = false;
+window.takeScreenshot = () => { pendingShot = true; };
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#070a18");
 scene.fog = new THREE.Fog("#070a18", 50, 140);
@@ -6413,6 +6416,21 @@ function loop() {
   updateShadowLamps(sprite.position, dt); // which lamps cast a shadow: the nearest ones
   updateLampShadows([...(riding ? [] : [sprite]), ...(sceneId === HOME ? [capy.mesh, lucario.mesh] : []), ...movers]); // not the cats or the owls (outOfLampShadows)
   renderer.render(scene, camera);
+  if (pendingShot) {
+    pendingShot = false;
+    const flash = document.querySelector("#shot-flash");
+    if (flash) {
+      flash.classList.add("on");
+      requestAnimationFrame(() => flash.classList.remove("on"));
+    }
+    renderer.domElement.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      Object.assign(document.createElement("a"), { href: url, download: `lofi-lobby-${stamp}.png` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
   updateNameTags();
   updateBubbles();
   emotes.update();
