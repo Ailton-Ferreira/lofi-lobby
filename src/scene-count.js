@@ -4,7 +4,7 @@
 // No three.js here: the tests import it.
 
 // how the other scene is named after a count
-const AT = { lobby: "in town", lago: "at the Lago" };
+const AT = { lobby: "in town", lago: "at the Lago", fazenda: "on the farm", cafe: "at the café", cabana: "in the cabin" };
 
 /** @returns {number} that scene's count, 0 for anything the room didn't send */
 export const countIn = (counts, scene) => (Number.isSafeInteger(counts?.[scene]) && counts[scene] > 0 ? counts[scene] : 0);

@@ -15,6 +15,8 @@ export const SCENES = {
       { box: { minX: -3, maxX: 3, minZ: -60, maxZ: -46.5 }, to: "lago", arrive: { x: 16, z: 34, dir: "up" } },
       // the west end of the road in front of the houses, through a gap in the pines
       { box: { minX: -45, maxX: -29.5, minZ: 13.5, maxZ: 22.5 }, to: "fazenda", arrive: { x: 18, z: 0, dir: "left" } },
+      // the front door of the small house on the left, which is the café now (src/cafe.js, CAFE_FRONT)
+      { box: { minX: -16.4, maxX: -11.4, minZ: 10.5, maxZ: 13.6 }, door: { x: -13.9, z: 10.3 }, to: "cafe", arrive: { x: 0, z: 6.4, dir: "up" } },
     ],
   },
   fazenda: {
@@ -23,8 +25,6 @@ export const SCENES = {
     portals: [
       // the path's east end (src/farm-layout.js), back to the west of the town
       { box: { minX: 24, maxX: 45, minZ: -3.5, maxZ: 3.5 }, to: "lobby", arrive: { x: -23, z: 18, dir: "right" } },
-      // the front door of the small house on the left, which is the café now (src/cafe.js, CAFE_FRONT)
-      { box: { minX: -16.4, maxX: -11.4, minZ: 10.5, maxZ: 13.6 }, door: { x: -13.9, z: 10.3 }, to: "cafe", arrive: { x: 0, z: 6.4, dir: "up" } },
     ],
   },
   lago: {
@@ -42,6 +42,12 @@ export const SCENES = {
       // the glass door in the café's front wall (src/cafe-layout.js, DOOR), back out to the town
       { box: { minX: -2.6, maxX: 2.6, minZ: 8, maxZ: 10 }, door: { x: 0, z: 10 }, to: "lobby", arrive: { x: -13.9, z: 14.8, dir: "down" } },
     ],
+  },
+  cabana: {
+    name: "Cabana do Lago",
+    spawn: { x: 0, z: 11.2 },
+    indoor: true,
+    portals: [], // entered & exited via E at the wooden cabin door
   },
 };
 

@@ -166,6 +166,7 @@ test("from where you arrive you can walk to the pier's end, the board, the swing
     "picnic table": [layout.tables[0].x, layout.tables[0].z - 3.4],
     "other picnic table": [layout.tables[1].x, layout.tables[1].z - 3.4],
     "campfire's log": [layout.campfire.x, layout.campfire.logs[0].z - 1.6],
+    "cabin door": [layout.cabin.door.x, layout.cabin.door.z],
     "the way out": [cx(15.5), 38.5],
   };
   for (const [name, [x, z]] of Object.entries(spots)) assert.ok(can(snap(x), snap(z)), `can't reach the ${name}`);
@@ -183,4 +184,16 @@ test("from where you arrive you can walk to the pier's end, the board, the swing
 test("an instancing budget: few kinds of thing, each drawn once", () => {
   assert.ok(layout.pines.length < 400);
   assert.ok(layout.flowers.length + layout.cattails.length < 600);
+});
+
+test("no pines clip the cabin roof/chimney or block its front sightline", () => {
+  const { cabin } = layout;
+  const clipping = layout.pines.filter(
+    (p) => Math.abs(p.x - cabin.boxX) < cabin.w / 2 + 4.5 && Math.abs(p.z - cabin.boxZ) < cabin.d / 2 + 4.5,
+  );
+  assert.equal(clipping.length, 0);
+  const blocking = layout.pines.filter(
+    (p) => p.x > cabin.x - 6 && p.x < cabin.x + 6 && p.z > cabin.z && p.z < cabin.z + 20,
+  );
+  assert.equal(blocking.length, 0);
 });

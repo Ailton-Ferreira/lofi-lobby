@@ -1,5 +1,6 @@
 // The room tells every player how many people each scene has, on every join and leave.
 // Drives worker/index.js's Room with a stand-in for the Durable Object state and a few sockets.
+import { ROOM_IDS } from "../src/scenes.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -41,14 +42,16 @@ function room() {
   return { r, connect, hello, lastCounts };
 }
 
+const none = Object.fromEntries(ROOM_IDS.map((id) => [id, 0])); // every scene is counted
+
 test("a join tells every scene how many people each one has", async () => {
   const { connect, hello, lastCounts } = room();
   const a = connect("lobby"), b = connect("lobby"), c = connect("lago");
   await hello(a);
-  assert.deepEqual(lastCounts(a), { lobby: 1, lago: 0 });
+  assert.deepEqual(lastCounts(a), { ...none, lobby: 1 });
   await hello(b);
   await hello(c);
-  for (const ws of [a, b, c]) assert.deepEqual(lastCounts(ws), { lobby: 2, lago: 1 }, ws.p.id);
+  for (const ws of [a, b, c]) assert.deepEqual(lastCounts(ws), { ...none, lobby: 2, lago: 1 }, ws.p.id);
 });
 
 test("a leave is counted out, and the one who left hears nothing more", async () => {
@@ -58,7 +61,7 @@ test("a leave is counted out, and the one who left hears nothing more", async ()
   await hello(c);
   const heard = c.sent.length;
   r.leave(c);
-  assert.deepEqual(lastCounts(a), { lobby: 1, lago: 0 });
+  assert.deepEqual(lastCounts(a), { ...none, lobby: 1 });
   assert.equal(c.sent.length, heard);
 });
 
@@ -67,5 +70,5 @@ test("someone who never said hello (still on the start screen) is not counted", 
   const a = connect("lobby");
   connect("lago");
   await hello(a);
-  assert.deepEqual(lastCounts(a), { lobby: 1, lago: 0 });
+  assert.deepEqual(lastCounts(a), { ...none, lobby: 1 });
 });

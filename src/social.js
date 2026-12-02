@@ -20,8 +20,8 @@ export const MEDALS = {
 const FOUNDER_UNTIL = Date.UTC(2026, 11, 1, 3);
 
 // where an online friend is, after their name in the friends list
-const WHERE = { lobby: "in town", lago: "at the Lago" };
-const GO = { lobby: "go to town", lago: "go to the Lago" };
+const WHERE = { lobby: "in town", lago: "at the Lago", fazenda: "on the farm", cafe: "at the café", cabana: "in the cabin" };
+const GO = { lobby: "go to town", lago: "go to the Lago", fazenda: "go to the farm", cafe: "go to the café" };
 
 const BIO_MAX = 200; // characters of "about me" (the room cuts it there too)
 
@@ -379,7 +379,7 @@ export function setupSocial(game) {
     const where = (f) => {
       if (!f.online || !WHERE[f.scene]) return [];
       const at = $("small", { className: "where", textContent: WHERE[f.scene] });
-      if (f.scene === game.scene()) return [at];
+      if (f.scene === game.scene() || !GO[f.scene] || !game.canGo(f.scene)) return [at]; // only where a path or a door leads from here
       return [at, icon("go", GO[f.scene], () => (closeAll(), game.goTo(f.scene)))];
     };
     const talk = (f) => {

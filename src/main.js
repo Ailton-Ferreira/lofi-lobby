@@ -32,8 +32,10 @@ import { createFarmUi, farmSay } from "./farm-ui.js";
 import { PLOTS, plotAt } from "./farm-layout.js";
 import { createColumns } from "./columns.js";
 import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
-import { cellAt as lakeCellAt, PIER_Y } from "./lake-layout.js";
+import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
+import { createCabinInterior } from "./lake-cabin.js";
+import { CABIN_INTERIOR, isCabinInteriorFree } from "./lake-cabin-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
@@ -1429,6 +1431,7 @@ const BENCH_SPOTS = [
 ];
 // Where a seat is, and which way the sitter looks (null if that bench doesn't exist)
 function seatSpot(id) {
+  if (sceneId === "cabana") return CABIN_INTERIOR.seats[id] || null;
   if (isTttSeat(id)) return sceneId === HOME ? ttt.seatSpot(id) : null;
   if (isRideSeat(id) && sceneId !== HOME) return null; // the rides are the town's
   // a carousel horse: where it is right now, by the room's clock
@@ -1789,6 +1792,7 @@ const OVERCAST_SKY = new THREE.Color("#7d8794");
 const OVERCAST_LIGHT = new THREE.Color("#a3adbb");
 let rainAmount = 0; // 0 = dry, 1 = full rain (eased in the loop)
 let dayAmount = 0;
+let indoorLook = false;
 // The fog starts where it did with the camera at its usual distance: zoomed out, it moves back with it
 let fogNear = 50;
 let fogFar = 140;
@@ -1804,6 +1808,18 @@ function applyLook(look) {
   dayAmount = t;
   const dusk = goldenHour ? duskAt(t) * (1 - rainAmount) : 0; // no sunset behind rain clouds
   sun.position.copy(look.sunPos);
+  if (indoorLook) {
+    scene.background.set("#120b08");
+    scene.fog.color.copy(scene.background);
+    scene.fog.near = 85;
+    scene.fog.far = 200;
+    skyLight.color.set("#ffe6c8");
+    skyLight.groundColor.set("#362013");
+    skyLight.intensity = Math.max(0.65, look.skyIntensity * 0.72);
+    sun.color.set("#ffdfa8");
+    sun.intensity = 0.25 + 0.3 * t;
+    return;
+  }
   scene.background.copy(look.background).lerp(SUNSET_SKY, 0.6 * dusk);
   // overcast: by day the rain greys the sky; at night it only dims a little
   const overcast = rainAmount * t;
@@ -2291,7 +2307,7 @@ function placeFireflies() {
 }
 function updateFireflies() {
   const opacity = quality.ambient ? THREE.MathUtils.clamp(1 - dayAmount * 2, 0, 1) * (1 - rainAmount) : 0;
-  fireflyMesh.visible = firefliesPlaced && opacity > 0.01;
+  fireflyMesh.visible = firefliesPlaced && !SCENES[sceneId].indoor && opacity > 0.01;
   if (!fireflyMesh.visible) return;
   const t = waterUniforms.uTime.value;
   fireflyUniforms.uOpacity.value = opacity;
@@ -3296,6 +3312,7 @@ const MAX_STEP = 1.2; // height difference it can climb
 const POST_RADIUS = 1.1;
 function isFree(x, z, currentY, inTown = false) {
   // other scenes are flat, with their own obstacles (no raycasts)
+  if (sceneId === "cabana") return isCabinInteriorFree(x, z, BODY_RADIUS * 0.8);
   if (!inTown && sceneId !== HOME) return !!away() && !away().blocked(x, z, BODY_RADIUS * 0.8);
   if (
     x < townBox.min.x ||
@@ -3994,7 +4011,7 @@ function updateBuddy(buddy, state, owner, dt, now) {
 // a saved spot can be invalid if the town changed: check it once the town exists
 let savedPosChecked = false;
 function checkSavedPosition() {
-  if (savedPosChecked || (!townMeshes.length && !waterMeshes.size)) return;
+  if (savedPosChecked || (!townMeshes.length && !waterMeshes.size && sceneId !== "cabana")) return;
   savedPosChecked = true;
   // judged at the ground height of each spot (unknown when restoring). The saved spot can be a
   // hair inside a lamp post or the pond edge (movement is checked one axis at a time), so look
@@ -4391,6 +4408,10 @@ function nearestFreeSeat() {
     const d = Math.hypot(s.x - pos.x, s.z - pos.z);
     if (d < bestD && !seatTaken(id)) (best = id), (bestD = d);
   };
+  if (sceneId === "cabana") {
+    for (let id = 0; id < CABIN_INTERIOR.seats.length; id++) consider(id);
+    return best;
+  }
   for (let id = 0; id < benches.length * SEATS_PER_BENCH; id++) consider(id);
   for (const id of TABLE_SEATS) consider(id);
   for (let i = 0; i < CAROUSEL.seats; i++) consider(CAROUSEL.firstSeat + i);
@@ -4422,10 +4443,10 @@ function standUp(notify = true, way = null) {
   if (s) {
     const [fx, fz] = FACING[s.dir];
     // walking toward the other seat (across the bench) gets you off its front instead
-    if (!s.table && way && way[0] * fz * side - way[1] * fx * side > 0.7 * Math.hypot(way[0], way[1])) (way = null), (dir = s.dir);
+    if (sceneId !== "cabana" && !s.table && way && way[0] * fz * side - way[1] * fx * side > 0.7 * Math.hypot(way[0], way[1])) (way = null), (dir = s.dir);
     const front = way ? Math.atan2(way[1], way[0]) : s.table ? Math.atan2(1, 0) : Math.atan2(fz, fx);
     const ground = groundHeight(s.x, s.z);
-    search: for (let d = s.table && !way ? TABLE_STAND_DISTANCE : 2.4; d <= 7; d += 0.4)
+    search: for (let d = sceneId === "cabana" ? 1.4 : s.table && !way ? TABLE_STAND_DISTANCE : 2.4; d <= 7; d += 0.4)
       for (let i = 0; i < 16; i++) {
         // that way first, then alternating to each side, the opposite way last
         const a = front + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 8);
@@ -5482,7 +5503,7 @@ const sitPrompt = document.querySelector("#sit-prompt");
 const sitPromptKey = sitPrompt.querySelector(".key").lastChild;
 const sitPromptTap = sitPrompt.querySelector(".tap");
 sitPrompt.addEventListener("click", (e) => {
-  toggleSit();
+  doE(sitPrompt.dataset.action || "sit");
   e.currentTarget.blur(); // give the keyboard back to the game
 });
 // Let Enter and Space activate the focused prompt instead of opening chat or pausing the lobby.
@@ -5548,16 +5569,31 @@ function updateCoasterSign() {
   coasterSign.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   coasterSign.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
-function updateSitPrompt(seat) {
-  const s = seat >= 0 && !gamePaused && !typing() ? seatSpot(seat) : null;
-  sitPrompt.hidden = !s;
-  if (!s) return;
-  const action = s.table ? "play" : "sit";
-  if (sitPromptKey.textContent !== ` to ${action}`) {
-    sitPromptKey.textContent = ` to ${action}`;
-    sitPromptTap.textContent = `tap to ${action}`;
+function updateSitPrompt(action, seat) {
+  if (gamePaused || typing() || travelling) return void (sitPrompt.hidden = true);
+  let target = null,
+    label = "";
+  if (action === "enter-cabin" && lake?.cabinDoor) {
+    target = { x: lake.cabinDoor.x, y: 4.4, z: lake.cabinDoor.z - 1.2 };
+    label = "enter";
+  } else if (action === "exit-cabin") {
+    target = { x: CABIN_INTERIOR.entry.x, y: 4.2, z: CABIN_INTERIOR.entry.z + 0.6 };
+    label = "leave";
+  } else if (action === "sit" && seat >= 0) {
+    const s = seatSpot(seat);
+    if (s) {
+      target = { x: s.x, y: s.y + 5.2, z: s.z };
+      label = s.table ? "play" : "sit";
+    }
   }
-  _v.set(s.x, s.y + 5.2, s.z).project(camera); // above a standing trainer's name tag
+  sitPrompt.hidden = !target;
+  if (!target) return;
+  if (sitPromptKey.textContent !== ` to ${label}`) {
+    sitPromptKey.textContent = ` to ${label}`;
+    sitPromptTap.textContent = `tap to ${label}`;
+  }
+  sitPrompt.dataset.action = action;
+  _v.set(target.x, target.y, target.z).project(camera);
   sitPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   sitPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
@@ -6074,6 +6110,7 @@ const social = setupSocial({
   sceneName: () => SCENES[sceneId].name,
   scene: () => sceneId,
   goTo: goToScene,
+  canGo: (to) => SCENES[sceneId].portals.some((p) => p.to === to),
   showChat: () => setChatHidden(false),
   playerActions: (seen) => rps.actionsFor(seen),
 });
@@ -6571,6 +6608,14 @@ function away() {
   return worldOf(sceneId);
 }
 const atLake = () => sceneId === "lago" && !!lake;
+let cabin = null;
+const CABIN_DOOR_RETURN = lakeLayout().cabin.door;
+const CABIN_OCCLUDE_BOXES = CABIN_INTERIOR.obstacles
+  .filter((o) => o.id === "sofa-main" || o.id === "sofa-side" || o.id === "hearth" || o.id === "tv-stand" || o.id === "coffee-table")
+  .map((o) => new THREE.Box3(
+    new THREE.Vector3(o.x - o.w / 2, 0, o.z - o.d / 2),
+    new THREE.Vector3(o.x + o.w / 2, o.id === "hearth" ? 6 : o.id === "coffee-table" ? 1.7 : 2.8, o.z + o.d / 2),
+  ));
 let townKit = null; // pieces of the town the lake reuses (its pine, its flower)
 let lobbyWorld = null; // the town's collision data, kept while you're elsewhere
 // the town finished loading (prepareTown): keep its collision data; if you're not there, step back out
@@ -6668,8 +6713,9 @@ function useWorld(id) {
   benches.length = 0;
   benchBoxes.length = 0;
   if (id !== HOME) telescope.close();
-  underRoof = id === "cafe";
-  for (const w of [lake, farm, cafe]) w?.group.removeFromParent();
+  underRoof = id === "cafe" || id === "cabana";
+  indoorLook = !!SCENES[id]?.indoor;
+  for (const w of [lake, farm, cafe, cabin]) w?.group.removeFromParent();
   flatGround = false; // never while the town is being placed
   if (id === HOME) {
     scene.add(lobbyRoot);
@@ -6683,6 +6729,18 @@ function useWorld(id) {
     pondBox = w ? w.pond : null;
     w?.benches.forEach((b) => benches.push(b));
     w?.benchBoxes.forEach((b) => benchBoxes.push(b));
+  } else if (id === "cabana") {
+    lobbyRoot.removeFromParent();
+    lucario.mesh.visible = false;
+    lucarioGroundShadow.visible = false;
+    lucarioPrompt.style.display = "none";
+    pondBox = null;
+    cabin ||= createCabinInterior();
+    scene.add(cabin.group);
+    townMeshes = [];
+    const b = CABIN_INTERIOR.bounds;
+    townBox = new THREE.Box3(new THREE.Vector3(b.minX, 0, b.minZ), new THREE.Vector3(b.maxX, CABIN_INTERIOR.wallH, b.maxZ));
+    CABIN_OCCLUDE_BOXES.forEach((box) => benchBoxes.push(box));
   } else {
     // built the first time you go there; the lake and the farm once the town is loaded (they borrow its pieces)
     if (id === "cafe") cafe ||= createCafe();
@@ -7068,20 +7126,29 @@ const seatDistance = (id) => {
   return s ? Math.hypot(s.x - pos.x, s.z - pos.z) : Infinity;
 };
 
+function cabinDoorAction() {
+  if (travelling || mySeat >= 0) return null;
+  if (sceneId === "lago" && lake?.cabinDoor && Math.hypot(pos.x - lake.cabinDoor.x, pos.z - lake.cabinDoor.z) < 3.6) return "enter-cabin";
+  if (sceneId === "cabana" && Math.hypot(pos.x - CABIN_INTERIOR.entry.x, pos.z - CABIN_INTERIOR.entry.z) < CABIN_INTERIOR.exitRange) return "exit-cabin";
+  return null;
+}
+
 let eNow = null;
 /**
- * What E does right now: the line if it is out, standing up if seated, then the wall, the closest
- * animal (unless a free table chair is closer), then the nearer of the pond's edge and the free seat.
+ * What E does right now: the line if it is out, standing up if seated, the cabin doorway,
+ * then the wall, the closest animal (capybara or cat), and last the pond's edge or the free seat.
  * Only that action's prompt shows.
  * @param {number} [seat] nearest free seat, if already known this frame
- * @returns {"fish" | "stand" | "door" | "wall" | "news" | "farm" | "mail" | "telescope" | "capy" | "cat" | "cast" | "sit" | null}
+ * @returns {"fish" | "stand" | "enter-cabin" | "exit-cabin" | "door" | "wall" | "news" | "farm" | "mail" | "telescope" | "capy" | "cat" | "cast" | "sit" | null}
  */
 function eAction(seat = nearestFreeSeat()) {
-  if (gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen()) return null;
+  if (gamePaused || wall.isOpen() || news.isOpen() || mail.isOpen() || telescope.isOpen() || travelling) return null;
   const p = fishing.phase();
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
   if (doorHere()) return "door";
+  const door = cabinDoorAction();
+  if (door) return door;
   if (nearBoard()) return "wall";
   if (nearNewsstand()) return "news";
   if (nearBed()) return "farm";
@@ -7096,6 +7163,8 @@ function eAction(seat = nearestFreeSeat()) {
 /** Runs an action from eAction (E, a prompt or the fish button). */
 function doE(action = eAction()) {
   if (action === "fish") fishing.press();
+  else if (action === "enter-cabin") travel({ to: "cabana", arrive: CABIN_INTERIOR.entry });
+  else if (action === "exit-cabin") travel({ to: "lago", arrive: { x: CABIN_DOOR_RETURN.x, z: CABIN_DOOR_RETURN.z + 0.6, dir: "down" } });
   else if (action === "cast") fishSpot() && fishing.choose(castHere);
   else if (action === "door") goThroughDoor(doorHere());
   else if (action === "wall") wall.show();
@@ -7135,7 +7204,7 @@ let fishRestored = false;
 function updateFishing() {
   const now = Date.now();
   let s = fishing.spot();
-  if (!fishRestored && savedPosChecked && (sceneId === HOME ? pondBox : away())) {
+  if (!fishRestored && savedPosChecked && (sceneId === HOME ? pondBox : sceneId === "cabana" ? cabin : away())) {
     fishRestored = true;
     if (s && s.seat >= 0 && seatSpot(s.seat)) sit(s.seat);
     else if (s && isFree(s.x, s.z, topHeight(s.x, s.z))) pos.set(s.x, topHeight(s.x, s.z), s.z), (dir = s.face);
@@ -7410,17 +7479,28 @@ function loop() {
   if (running && GENDER === "male" && CHARACTER.cfg === CROP.male) sprite.position.y -= 0.8;
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
   shadow.visible = mySeat < 0; // would float under the hanging feet
-  const zoomHere = zoomNow(); // the same in every scene
-  camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
-  const focus = cameraFocus(dt); // you, or the ride you are on
-  camera.position.copy(focus).addScaledVector(CAM_OFFSET, camAway);
-  scene.fog.near = fogNear + CAM_DIST * (camAway - 1);
-  scene.fog.far = fogFar + CAM_DIST * (camAway - 1);
-  camera.lookAt(focus.x, focus.y + 1, focus.z);
+  if (sceneId === "cabana") {
+    const zoomHere = zoomNow();
+    camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
+    const cx = THREE.MathUtils.clamp((pos.x + slide.x) * 0.65, -10.5, 10.5);
+    const cz = THREE.MathUtils.clamp((pos.z + slide.z) * 0.65, -7.5, 8.5);
+    const dist = Math.max(0.75, Math.min(1.4, camAway));
+    camera.position.set(cx, pos.y + 30 * dist, cz + 33 * dist);
+    camera.lookAt(cx, pos.y + 1.4, cz - 1.0);
+  } else {
+    const zoomHere = zoomNow(); // the same in every scene
+    camAway += (camFit * zoomHere - camAway) * (1 - Math.exp(-dt * 10));
+    const focus = cameraFocus(dt); // you, or the ride you are on
+    camera.position.copy(focus).addScaledVector(CAM_OFFSET, camAway);
+    scene.fog.near = fogNear + CAM_DIST * (camAway - 1);
+    scene.fog.far = fogFar + CAM_DIST * (camAway - 1);
+    camera.lookAt(focus.x, focus.y + 1, focus.z);
+  }
   updateCapy();
   if (quality.ambient) updateOwls();
   if (atLake()) lake.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   if (sceneId === "cafe") cafe?.update(waterUniforms.uTime.value, 1 - dayAmount, (id) => mySeat === id || seatTaken(id), sprite.rotation.x);
+  else if (sceneId === "cabana") cabin?.update(waterUniforms.uTime.value, 1 - dayAmount);
   else if (sceneId === HOME) cafeFront?.update(waterUniforms.uTime.value, 1 - dayAmount);
   updateDoors();
   updatePortalHint();
@@ -7516,7 +7596,7 @@ function loop() {
   updateBubbles();
   emotes.update();
   updateTypingIndicators();
-  updateSitPrompt(eNow === "sit" ? freeSeat : -1);
+  updateSitPrompt(eNow, freeSeat);
   updateCoasterSign();
   updateLakeSign();
   updateTrailLanterns();
