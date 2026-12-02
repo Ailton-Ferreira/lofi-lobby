@@ -32,6 +32,8 @@ import { CAROUSEL, carouselSeat, createCarousel, inClearing, isCarouselSeat, onC
 import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWheel } from "./ferris-wheel.js";
 import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
 import { createSnow, createHouseLights, createChristmasTree, createLampRibbons } from "./christmas.js";
+import { BUDDIES, BUDDY_HOP_MS, normalizeBuddy, createBuddyState, stepBuddyFollow } from "./buddies.js";
+import { createBuddySprite, buddyIcon } from "./buddy-sprite.js";
 
 // ---- Asset config (change here to use other files) ----
 const TOWN = {
@@ -70,6 +72,14 @@ try {
 const myCap = () => CAP ?? SHEET_CAP[GENDER];
 window.CAPS = CAPS; // the start screen draws its swatches from these
 window.myCap = () => myCap();
+let BUDDY = "";
+try {
+  BUDDY = normalizeBuddy(localStorage.getItem("buddy"));
+} catch {}
+window.BUDDIES = BUDDIES;
+window.myBuddy = () => BUDDY;
+window.buddyIcon = buddyIcon;
+for (const b of BUDDIES) buddyIcon(b.id);
 // my trainer's front frame, for the start screen's preview
 window.trainerFrame = () => {
   const img = sheetTex?.image;
@@ -3511,6 +3521,10 @@ function updateOcclusion() {
   setFeet(capyFeet, capy.mesh.position.x, capy.mesh.position.y, capy.mesh.position.z);
   if (sceneId === HOME && lucario.mesh.visible) setFeet(lucarioFeet, lucario.mesh.position.x, lucario.mesh.position.y, lucario.mesh.position.z);
   for (const o of others.values()) setFeet(o.feet, o.mesh.position.x, o.mesh.position.y, o.mesh.position.z);
+  if (myBuddy?.mesh.visible) setFeet(myBuddy.feet, myBuddy.mesh.position.x, myBuddy.mesh.position.y, myBuddy.mesh.position.z);
+  for (const o of others.values())
+    if (o.buddySprite?.mesh.visible)
+      setFeet(o.buddySprite.feet, o.buddySprite.mesh.position.x, o.buddySprite.mesh.position.y, o.buddySprite.mesh.position.z);
   // After trainers: a perched cat shares its rider's depth nudged slightly forward so it sits
   // over the cap without Z-fighting while still hiding behind walls/benches in front of the rider.
   for (const cat of cats) {
@@ -3639,6 +3653,96 @@ try {
     if (["down", "up", "left", "right"].includes(saved.dir)) dir = saved.dir;
   }
 } catch {}
+
+// ---- Starter buddy Pokémon (follows the trainer, naps beside them when sitting) ----
+let myBuddy = null;
+let myBuddyState = null;
+const buddyHeight = (x, z) => (sceneId === HOME ? groundHeight(x, z) : topHeight(x, z));
+const buddyBlocked = (x, z) => {
+  if (sceneId !== HOME) return !!lake && lake.blocked(x, z, 0.55);
+  if (townMeshes.length) {
+    if (x < townBox.min.x || x > townBox.max.x || z < townBox.min.z || z > townBox.max.z) return true;
+    if (insideSolid(x, z, 0.45, 0.7)) return true;
+    if (Math.abs(topHeight(x, z) - groundHeight(x, z)) > 0.6) return true;
+  }
+  return inPond(x, z) || isWater(x, z);
+};
+function setMyBuddy(id, hop = true) {
+  const next = normalizeBuddy(id);
+  if (myBuddy && myBuddy.id === next) return;
+  if (myBuddy) {
+    scene.remove(myBuddy.mesh, myBuddy.shadow);
+    myBuddy.dispose();
+    myBuddy = null;
+    myBuddyState = null;
+  }
+  if (!next) return;
+  myBuddy = createBuddySprite(next, { litAround, useFeetDepth, glowTexture, outOfLampShadows });
+  if (!myBuddy) return;
+  scene.add(myBuddy.mesh, myBuddy.shadow);
+  myBuddyState = createBuddyState(pos.x, pos.z, dir);
+  if (buddyBlocked(myBuddyState.x, myBuddyState.z)) {
+    myBuddyState.x = pos.x;
+    myBuddyState.z = pos.z;
+  }
+  if (hop) myBuddyState.hopUntil = performance.now() + BUDDY_HOP_MS;
+  const y = buddyHeight(myBuddyState.x, myBuddyState.z);
+  myBuddy.mesh.position.set(myBuddyState.x, y, myBuddyState.z);
+  myBuddy.shadow.position.set(myBuddyState.x, y + 0.05, myBuddyState.z);
+}
+function applyBuddy(id) {
+  const next = normalizeBuddy(id);
+  const changed = next !== BUDDY;
+  BUDDY = next;
+  try { localStorage.setItem("buddy", BUDDY); } catch {}
+  setMyBuddy(BUDDY, true);
+  dispatchEvent(new Event("trainer:look"));
+  if (changed && typeof ws !== "undefined" && ws?.readyState === 1)
+    ws.send(JSON.stringify({ t: "buddy", buddy: BUDDY }));
+}
+window.applyBuddy = applyBuddy;
+
+function setOtherBuddy(o, id) {
+  const next = normalizeBuddy(id);
+  if (o.buddy === next && !!o.buddySprite === !!next) return;
+  if (o.buddySprite) {
+    scene.remove(o.buddySprite.mesh, o.buddySprite.shadow);
+    o.buddySprite.dispose();
+    o.buddySprite = null;
+    o.buddyState = null;
+  }
+  o.buddy = next;
+  if (!next) return;
+  o.buddySprite = createBuddySprite(next, { litAround, useFeetDepth, glowTexture, outOfLampShadows });
+  if (!o.buddySprite) return;
+  scene.add(o.buddySprite.mesh, o.buddySprite.shadow);
+  o.buddyState = createBuddyState(o.target.x, o.target.z, o.dir);
+  if (buddyBlocked(o.buddyState.x, o.buddyState.z)) {
+    o.buddyState.x = o.target.x;
+    o.buddyState.z = o.target.z;
+  }
+  o.buddyState.hopUntil = performance.now() + BUDDY_HOP_MS;
+  const y = buddyHeight(o.buddyState.x, o.buddyState.z);
+  o.buddySprite.mesh.position.set(o.buddyState.x, y, o.buddyState.z);
+  o.buddySprite.shadow.position.set(o.buddyState.x, y + 0.05, o.buddyState.z);
+}
+
+function updateBuddy(buddy, state, owner, dt, now) {
+  if (!buddy || !state) return;
+  if (owner.riding) {
+    buddy.setVisible(false);
+    return;
+  }
+  buddy.setVisible(true);
+  const { pose, speedRatio } = stepBuddyFollow(state, owner, dt, { isWater: buddyBlocked, now });
+  const y = buddyHeight(state.x, state.z);
+  buddy.mesh.position.set(state.x, y, state.z);
+  buddy.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0);
+  buddy.shadow.position.set(state.x, y + 0.05, state.z);
+  buddy.setDirection(state.dx, state.dz);
+  buddy.setPose(pose);
+  buddy.update(dt, speedRatio);
+}
 // a saved spot can be invalid if the town changed: check it once the town exists
 let savedPosChecked = false;
 function checkSavedPosition() {
@@ -4280,8 +4384,12 @@ function createOther(p) {
     admin: !!p.admin,
     prs: p.prs | 0, // merged pull requests: the contributor badge
     n: Number.isInteger(p.n) ? p.n : -1, // account number (-1: no account), for the profile
+    buddy: "",
+    buddySprite: null,
+    buddyState: null,
   };
   mesh.position.copy(o.target);
+  setOtherBuddy(o, p.buddy);
   others.set(p.id, o);
   updateCount();
   return o;
@@ -4303,6 +4411,10 @@ function removeOther(id) {
   const o = others.get(id);
   if (!o) return;
   scene.remove(o.mesh);
+  if (o.buddySprite) {
+    scene.remove(o.buddySprite.mesh, o.buddySprite.shadow);
+    o.buddySprite.dispose();
+  }
   if (o.held) scene.remove(o.held), o.held.material.dispose();
   o.gear?.dispose();
   o.tex.dispose();
@@ -4378,7 +4490,7 @@ function connect() {
     pingTimer = setInterval(() => {
       if (sock.readyState === 1) sock.send("ping");
     }, PING_EVERY_MS);
-    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
+    sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), buddy: BUDDY, x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
@@ -4522,6 +4634,7 @@ function connect() {
           color: o.color,
           gender: m.gender,
           cap: m.cap,
+          buddy: o.buddy,
           admin: o.admin,
           prs: o.prs,
           n: o.n,
@@ -4529,6 +4642,9 @@ function connect() {
         removeOther(m.id);
         createOther(p);
       }
+    } else if (m.t === "buddy") {
+      const o = others.get(m.id);
+      if (o) setOtherBuddy(o, m.buddy);
     } else if (m.t === "hold") {
       const o = others.get(m.id);
       if (o) o.hold = m.item | 0;
@@ -5040,13 +5156,17 @@ function sendEmote(i) {
   if (emoteIndex(i) < 0 || gamePaused || now - lastEmote < EMOTE_EVERY_MS) return;
   lastEmote = now;
   emotes.pop(sprite, i);
+  if (myBuddyState) myBuddyState.hopUntil = now + BUDDY_HOP_MS;
   if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "emote", e: i }));
 }
 // someone else's: like a stone, one sent while this tab was hidden is skipped, not shown late
 function emoteReceived(m) {
   const o = others.get(m.id);
   const i = emoteIndex(m.e);
-  if (!document.hidden && o && i >= 0) emotes.pop(o.mesh, i);
+  if (!document.hidden && o && i >= 0) {
+    emotes.pop(o.mesh, i);
+    if (o.buddyState) o.buddyState.hopUntil = performance.now() + BUDDY_HOP_MS;
+  }
 }
 createEmotePicker(document.querySelector("#emote-btn"), sendEmote);
 addEventListener("keydown", (e) => {
@@ -6336,6 +6456,41 @@ function loop() {
   updateFishing();
   updateCats();
   updateLucario();
+  updateBuddy(
+    myBuddy,
+    myBuddyState,
+    {
+      x: pos.x + slide.x,
+      z: pos.z + slide.z,
+      dir: seat ? seat.dir : dir,
+      moving: !!walking,
+      running,
+      sitting: onGround || (mySeat >= 0 && !riding),
+      riding,
+    },
+    dt,
+    now,
+  );
+  for (const o of others.values()) {
+    if (!o.buddySprite) continue;
+    const oSeat = o.seat >= 0 ? seatSpot(o.seat) : null;
+    const oRiding = isRideSeat(o.seat);
+    updateBuddy(
+      o.buddySprite,
+      o.buddyState,
+      {
+        x: o.mesh.position.x,
+        z: o.mesh.position.z,
+        dir: oSeat ? oSeat.dir : o.dir,
+        moving: !!o.step || now - (o.movedAt || 0) < 280,
+        running: !!o.run && !oSeat,
+        sitting: !!o.ground || (o.seat >= 0 && !oRiding),
+        riding: oRiding,
+      },
+      dt,
+      now,
+    );
+  }
   updateOcclusion();
   // facing the camera, tilted only halfway (the shadow looks like a standing body)
   sprite.rotation.set(camera.rotation.x * 0.5, 0, 0);
@@ -6363,4 +6518,5 @@ function loop() {
   stackPrompts();
   requestAnimationFrame(loop);
 }
+if (BUDDY) setMyBuddy(BUDDY, false);
 loop();

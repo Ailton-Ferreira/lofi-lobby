@@ -1,9 +1,9 @@
 // Room server: one Durable Object for the game, everyone connected over WebSocket. Each connection is in
 // one scene (/ws/<scene>) and sees that scene's players, local chat and seats; the rest (the global chat too) is shared.
 // Protocol (JSON):
-//   client -> server: { t: "hello", name, gender, color, cap, x, z, dir, key } | { t: "pos", x, z, dir, step, run }
+//   client -> server: { t: "hello", name, gender, color, cap, buddy, x, z, dir, key } | { t: "pos", x, z, dir, step, run }
 //                     { t: "chat", text, scope } (scope "local": only this scene; anything else: every scene)
-//                     | { t: "name", name } | { t: "gender", gender, cap }
+//                     | { t: "name", name } | { t: "gender", gender, cap } | { t: "buddy", buddy }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
 //                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, or -1 to stand; n numbers the request)
 //                     { t: "ttt", action: "move", cell, rev } | { t: "ttt", action: "rematch", rev }
@@ -217,6 +217,7 @@ import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
+import { normalizeBuddy } from "../src/buddies.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, mergedPulls, topContributors, webhookSigned } from "./news.js";
 
 const DIRS = ["down", "up", "left", "right"];
@@ -740,7 +741,7 @@ export class Room {
     // hibernation: the DO can sleep with connections open; each player's
     // state lives on its own socket (serializeAttachment)
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ id, leaveToken, connectedAt, name: "trainer", gender: "male", color: "", x: 0, z: 0, dir: "down", step: 0, seat: -1, ip, room,
+    server.serializeAttachment({ id, leaveToken, connectedAt, name: "trainer", gender: "male", color: "", buddy: "", x: 0, z: 0, dir: "down", step: 0, seat: -1, ip, room,
       country: String(req.cf?.country || "").slice(0, 2), visitor: await visitorOf(ip) });
     await this.ensureHeartbeatAlarm();
     // v: the deploy that is running. A tab that reconnects and sees another one reloads itself.
@@ -797,7 +798,7 @@ export class Room {
 
   // only each player's public fields (never the IP)
   public(p) {
-    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
+    return { id: p.id, name: p.name, gender: p.gender, color: p.color || "", cap: p.cap ?? -1, buddy: p.buddy || "", x: p.x, z: p.z, dir: p.dir, step: p.step, seat: p.seat ?? -1, hold: p.hold | 0, ground: !!p.ground, fish: p.fish || null, admin: !!p.admin, prs: p.prs | 0, n: p.acct ?? -1 };
   }
   // the players of one scene (every scene when `room` is left out)
   players(room) {
@@ -916,6 +917,7 @@ export class Room {
       p.gender = gender(m.gender);
       p.color = nameColor(m.color);
       p.cap = cap(m.cap);
+      p.buddy = normalizeBuddy(m.buddy);
       // where the player already is (a reconnect, or a saved spot), so others see them there at once
       p.x = number(m.x);
       p.z = number(m.z);
@@ -935,6 +937,10 @@ export class Room {
       ws.serializeAttachment(p);
       say({ t: "gender", id: p.id, gender: p.gender, cap: p.cap }, ws);
       await this.saveLook(p);
+    } else if (m.t === "buddy") {
+      p.buddy = normalizeBuddy(m.buddy);
+      ws.serializeAttachment(p);
+      say({ t: "buddy", id: p.id, buddy: p.buddy }, ws);
     } else if (m.t === "color") {
       p.color = nameColor(m.color);
       ws.serializeAttachment(p);

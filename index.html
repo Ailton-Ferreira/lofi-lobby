@@ -235,9 +235,9 @@
   #admin button { font: inherit; font-size: 14px; color: #F2F2F5; background: rgba(0,0,0,.4);
                   border: 1px solid rgba(255,255,255,.16); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
   #admin button:hover { border-color: #ffc95a; color: #ffc95a; }
-  #enter { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(5,6,12,.55); backdrop-filter: blur(3px); z-index: 10; }
+  #enter { position: fixed; inset: 0; display: flex; overflow-y: auto; padding: 16px 0; background: rgba(5,6,12,.55); backdrop-filter: blur(3px); z-index: 10; }
   #enter[hidden] { display: none; }
-  #enter .box { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 28px;
+  #enter .box { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 28px;
                    background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; color: #F2F2F5; }
   #enter .box small { color: #A6A8B8; font-size: 12px; }
   #enter .name-field { display: flex; flex-direction: column; align-items: center; gap: 8px; }
@@ -272,6 +272,19 @@
   #my-gender:hover { border-color: #ffc95a; }
   #my-caps.collapsed button:not(.on) { display: none; }
   #my-caps.collapsed button.on { outline: 0; }
+  #my-buddy-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  #my-buddy-row small { font-size: 10px; }
+  #my-buddies.collapsed button:not(.on) { display: none; }
+  .buddies { display: flex; gap: 6px; align-items: center; }
+  .buddies button, #enter .buddies button { width: 34px; height: 34px; padding: 2px; display: grid; place-items: center;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16); border-radius: 7px; color: #9ea2b8;
+    font-size: 11px; line-height: 1; cursor: pointer; }
+  #my-buddies button { width: 28px; height: 28px; border-radius: 6px; }
+  .buddies button canvas { width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+  .buddies button:hover, #enter .buddies button:hover { border-color: rgba(255,201,90,.65); color: #ffc95a; }
+  .buddies button.on, #enter .buddies button.on { border-color: #ffc95a; background: rgba(255,201,90,.16); color: #ffc95a; }
+  #my-buddies.collapsed button.on { border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.07); }
+  #enter .buddy-pick { display: flex; flex-direction: column; align-items: center; gap: 6px; }
   /* a cap colour is drawn as a little cap (dome and brim), so it is never taken for a name colour (a dot) */
   .caps { display: flex; gap: 7px; align-items: center; }
   .caps button, #enter .caps button { position: relative; width: 22px; height: 16px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 4px; }
@@ -361,6 +374,10 @@
     <small>cap</small>
     <div class="caps collapsed" id="my-caps" role="radiogroup" aria-label="cap colour"></div>
   </div>
+  <div id="my-buddy-row">
+    <small>partner</small>
+    <div class="buddies collapsed" id="my-buddies" role="radiogroup" aria-label="partner pokémon"></div>
+  </div>
   <div class="hud-tools" id="account">
     <button id="account-btn" type="button" aria-label="log in"></button>
     <button id="friends-btn" type="button" aria-label="friends" hidden></button>
@@ -435,6 +452,10 @@
       <canvas id="trainer-preview" width="32" height="32" aria-hidden="true"></canvas>
       <div class="look-pick"><small>cap colour</small>
         <div class="caps" id="cap-colors" role="radiogroup" aria-label="cap colour"></div></div>
+    </div>
+    <div class="buddy-pick">
+      <small>partner pokémon</small>
+      <div class="buddies" id="enter-buddies" role="radiogroup" aria-label="partner pokémon"></div>
     </div>
     <small id="enter-replaced" role="status" hidden>your character is now in another tab</small>
     <button id="btn-enter">enter the room ▶</button>
@@ -540,6 +561,40 @@
       return b;
     }));
   };
+  // partner pokémon: none + the 4 Kanto starters (Bulbasaur, Charmander, Squirtle, Pikachu)
+  const buddyBoxes = document.querySelectorAll("#enter-buddies, #my-buddies");
+  const drawBuddies = () => {
+    const list = [{ id: "", label: "No partner" }, ...(window.BUDDIES || [])];
+    const current = window.myBuddy?.() || "";
+    for (const box of buddyBoxes) box.replaceChildren(...list.map((b) => {
+      const btn = Object.assign(document.createElement("button"), { type: "button", title: b.label });
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-label", b.label);
+      btn.setAttribute("aria-checked", b.id === current);
+      btn.classList.toggle("on", b.id === current);
+      if (b.id) {
+        const cv = Object.assign(document.createElement("canvas"), { width: 32, height: 32 });
+        cv.setAttribute("aria-hidden", "true");
+        btn.append(cv);
+        window.buddyIcon?.(b.id).then((icon) => {
+          if (!icon || !cv.isConnected) return;
+          const ctx = cv.getContext("2d");
+          ctx.imageSmoothingEnabled = false;
+          ctx.clearRect(0, 0, 32, 32);
+          ctx.drawImage(icon, 0, 0);
+        });
+      } else {
+        btn.textContent = "×";
+      }
+      btn.addEventListener("click", () => {
+        if (box.id === "my-buddies" && box.classList.toggle("collapsed") === false) return;
+        window.applyBuddy?.(b.id);
+        drawBuddies();
+        btn.blur();
+      });
+      return btn;
+    }));
+  };
   // the preview: the trainer's front frame, redrawn whenever the game finishes a new look
   const preview = document.querySelector("#trainer-preview").getContext("2d");
   const drawPreview = () => {
@@ -555,10 +610,11 @@
     mark(savedGender());
     markSwitch(savedGender());
     drawCaps();
+    drawBuddies();
   });
   // the game module loads after this script: draw once it has set window.CAPS
-  if (window.CAPS) drawCaps(), drawPreview();
-  else addEventListener("load", () => (drawCaps(), drawPreview()), { once: true });
+  if (window.CAPS) drawCaps(), drawBuddies(), drawPreview();
+  else addEventListener("load", () => (drawCaps(), drawBuddies(), drawPreview()), { once: true });
   genderButtons.forEach((b) => b.addEventListener("click", () => {
     mark(b.dataset.gender);
     window.applyGender?.(b.dataset.gender);
