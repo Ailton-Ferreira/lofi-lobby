@@ -30,6 +30,7 @@ import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
 import { seeThrough, setSeeThrough, updateSeeThrough } from "./see-through.js";
+import { createFrog, createLilyPad } from "./frog.js";
 import { createFishing, createFishingGear, FISH_NEAR, FISH_LEAVE } from "./fishing.js";
 import { createTicTacToe, TABLE_STAND_DISTANCE } from "./tictactoe.js";
 import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat } from "../worker/tictactoe.js";
@@ -415,6 +416,7 @@ function prepareTown(fbx) {
     townMeshes = [];
     fbx.traverse((o) => o.isMesh && townMeshes.push(o));
     computePondBox();
+    placeLilies();
     placeFair(); // before the lamps, benches and capybara look for open ground around it
     fbx.traverse((o) => {
       if (o.isMesh && /mailbox|sign|fence/i.test(o.name))
@@ -678,7 +680,7 @@ function frameTown() {
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
-    scene.add(mesh);
+    lobbyRoot.add(mesh); // the town's: gone with it in another scene
   };
   // a little variety for the pines, the same in every browser: a quarter turn and 90..115% tall
   const hash = (x, z) => Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
@@ -2470,6 +2472,32 @@ function updateOwls() {
 function owlVisitUpdate(m) {
   const o = owls.find((w) => w.id === m.id);
   if (o) o.visit = m.playerId && m.until > roomNow() ? { playerId: m.playerId, until: m.until } : null;
+}
+
+// ---- Water lilies and a frog hopping between them (the pad it sits on comes from the room's clock) ----
+// [x, z, radius] in the pond (src/town-pond.js), west of its island; the first two have a flower
+const LILY_PADS = [[-13, 41.5, 1.4], [-9.5, 45.5, 1.1], [-5.5, 42, 1.5], [-3.2, 45.2, 1.3], [-13.5, 46.8, 1], [-4.5, 47.2, 1], [0, 41, 1.1]];
+const lilyGroup = new THREE.Group(); // the town's, and not while the pond is frozen
+lobbyRoot.add(lilyGroup);
+const lilyPads = []; // where the frog lands on each, its feet on the pad
+const frog = createFrog(catHash);
+lilyGroup.add(frog.mesh);
+function placeLilies() {
+  if (!pondBox || lilyPads.length) return;
+  LILY_PADS.forEach(([x, z, r], i) => {
+    const y = waterY(x, z);
+    if (y === null) return;
+    const pad = createLilyPad(r, i < 2);
+    pad.position.set(x, y + 0.03, z);
+    lilyGroup.add(pad);
+    lilyPads.push(new THREE.Vector3(x, y + 0.05, z));
+  });
+}
+function updateFrog() {
+  lilyGroup.visible = !pondFrozen;
+  if (pondFrozen || sceneId !== HOME) return;
+  frog.update(roomNow(), lilyPads);
+  frog.mesh.rotation.set(camera.rotation.x * 0.5, 0, 0); // faces the camera like the trainers
 }
 
 // ---- Capybara (middle of town; E feeds it) ----
@@ -6943,6 +6971,7 @@ function loop() {
   if (sceneId !== HOME) lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   updatePortalHint();
   updatePlaceCard(now);
+  updateFrog();
   updateFishing();
   updateCats();
   updateLucario();
