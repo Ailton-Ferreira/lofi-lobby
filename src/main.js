@@ -21,6 +21,7 @@ import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
 import { placeAt } from "./places.js";
 import { lakeSignHtml, onlineLine } from "./scene-count.js";
 import { createLake } from "./lake.js";
+import { duskAt } from "./golden-hour.js";
 import { createColumns } from "./columns.js";
 import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
 import { cellAt as lakeCellAt } from "./lake-layout.js";
@@ -1610,11 +1611,19 @@ let dayAmount = 0;
 // The fog starts where it did with the camera at its usual distance: zoomed out, it moves back with it
 let fogNear = 50;
 let fogFar = 140;
+// Golden hour at the Lago: while the day turns to night (or back), its sky, sun and water warm to
+// orange; the town's dusk stays as it was. Strongest halfway through the change, none by full day
+// or full night. Set by useWorld.
+let goldenHour = false;
+const SUNSET_SKY = new THREE.Color("#e0875a");
+const SUNSET_SUN = new THREE.Color("#ff8a3d");
+const SUNSET_SKY_LIGHT = new THREE.Color("#ffb37a");
 function applyLook(look) {
   const t = look.daylight;
   dayAmount = t;
+  const dusk = goldenHour ? duskAt(t) * (1 - rainAmount) : 0; // no sunset behind rain clouds
   sun.position.copy(look.sunPos);
-  scene.background.copy(look.background);
+  scene.background.copy(look.background).lerp(SUNSET_SKY, 0.6 * dusk);
   // overcast: by day the rain greys the sky; at night it only dims a little
   const overcast = rainAmount * t;
   scene.background.lerp(OVERCAST_SKY, 0.65 * overcast);
@@ -1624,11 +1633,11 @@ function applyLook(look) {
   const closed = Math.max(rainAmount, 1 - t);
   fogNear = 50 - 12 * closed;
   fogFar = 140 - 22 * closed;
-  skyLight.color.copy(look.skyTop).lerp(OVERCAST_LIGHT, 0.5 * overcast);
+  skyLight.color.copy(look.skyTop).lerp(OVERCAST_LIGHT, 0.5 * overcast).lerp(SUNSET_SKY_LIGHT, 0.4 * dusk);
   skyLight.groundColor.copy(look.skyGround);
   const gloom = 1 - (0.2 + 0.2 * t) * closed;
   skyLight.intensity = look.skyIntensity * gloom;
-  sun.color.copy(look.sunColor);
+  sun.color.copy(look.sunColor).lerp(SUNSET_SUN, 0.75 * dusk);
   sun.intensity = look.sunIntensity * gloom;
   for (const l of lampLights) l.intensity = look.lampIntensity * (l.userData.dim ?? 1);
   candleLight = look.lampIntensity * 0.06;
@@ -1636,7 +1645,7 @@ function applyLook(look) {
   lightMaterial.color.copy(look.lantern);
   waterMaterial.color.copy(look.waterColor);
   waterMaterial.emissive.copy(look.waterEmissive);
-  waterMaterial.specular.copy(look.waterSpecular);
+  waterMaterial.specular.copy(look.waterSpecular).lerp(SUNSET_SUN, 0.6 * dusk);
 }
 
 const TIME_MODES = ["night", "day", "auto", "real"];
@@ -6033,6 +6042,8 @@ function useWorld(id) {
   placeFireflies();
   document.querySelector("#place b").textContent = SCENES[id].name;
   if (id === "lago") markLago(3); // been there: no more hints
+  goldenHour = id === "lago";
+  applyLook(currentLook);
 }
 if (sceneId !== HOME) useWorld(sceneId);
 
@@ -6228,7 +6239,7 @@ const fishing = createFishing({
   camera,
   shape: (d) => bodyShape(sprite.material.map, CHARACTER.cfg, d),
   onChange: (target) => sendFish(target),
-  context: () => ({ scene: sceneId, night: dayAmount < 0.35, raining: rainAmount >= 0.35 }),
+  context: () => ({ scene: sceneId, night: dayAmount < 0.35, raining: rainAmount >= 0.35, pier: sceneId !== HOME && lakeCellAt(pos.x, pos.z) === "=" }),
   titlePrefix: () => (unreadMentions > 0 ? `(${unreadMentions}) ` : ""),
   alertsMuted,
 });

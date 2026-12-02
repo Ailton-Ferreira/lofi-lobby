@@ -53,7 +53,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Click a name (over a trainer or in the chat) | open that player's profile: their trainer, account number, medals, likes and links; like it (♥), add them as a friend or invite them to a private chat |
 | ✊ on a nearby player's profile, then 1 / 2 / 3 | challenge them to rock, paper, scissors (only the two of you see it); the loser can ask for a best of 3 |
 
-- There are two scenes: the town (`lobby`) and the lake (`lago`), reached by the path at the top of the town, where a signpost says how many people are at the Lago now; the top card counts the other scene too. Each has its own players, chat and seats; friends, private chat, the wall and the radio are the same in both. The server refuses any other scene name; the list is [`src/scenes.js`](src/scenes.js).
+- There are two scenes: the town (`lobby`) and the lake (`lago`), reached by the path at the top of the town, where a signpost says how many people are at the Lago now; the top card counts the other scene too. Each has its own players, chat and seats (the Lago's: a swing, benches, picnic tables and a log by a campfire on the shore, and fish of its own, best caught from the pier); friends, private chat, the wall and the radio are the same in both. The server refuses any other scene name; the list is [`src/scenes.js`](src/scenes.js).
 - One character per browser: opening the game in another tab moves you there, and the older tab pauses with a **play here** button.
 - Accounts: press the GitHub button in the top card or **log in** on the start screen (or type `/github`) and type the code it shows at github.com/login/device. That is the only way to make an account. It gets a number in the order accounts were made, a profile with medals, a friends list and private chat (with friends, or with anyone who accepts your invitation): a tab in the chat panel that can be dragged out into a window. `/github out` logs out; the account stays.
 - Contributors: type `/github` in the chat and type the code it shows at github.com/login/device. The game learns your GitHub login and shows a badge with your merged pull requests (`/github out` forgets it). For a deploy of your own, create a GitHub OAuth App with "Enable Device Flow" on and put its Client ID in `GITHUB_CLIENT_ID` and your repository in `GITHUB_REPO` (`wrangler.toml`); no secret is needed.
@@ -115,6 +115,7 @@ src/
   quality-ui.js     graphics settings popover panel (presets + per-feature toggles)
   scenes.js         the scenes (= rooms) and their portals
   scene-count.js    how many people each scene has, in words: the top card and the town's sign (pure, tested)
+  golden-hour.js    how far into golden hour a moment of the day is, for the Lago's sunset (pure, tested)
   lake.js           the lake scene, built from the town's pieces
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
   columns.js        which meshes stand over a point, for the height and water rays (tested)
