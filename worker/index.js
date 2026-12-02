@@ -12,6 +12,7 @@
 //                     { t: "ground", on }   (sit on the ground, or get up)
 //                     { t: "emote", e }   (an emote over your head: e is its number in src/emote-list.js)
 //                     { t: "fish", on, x, z }   (your fishing line is out, the bobber at x, z; or back in)
+//                     { t: "fish", on: false, caught: true }   (a fish was pulled in; the room rolls for the whale, in either scene)
 //                     { t: "cat", id }   (feed one of the town cats)
 //                     { t: "github-start" }   (log in with GitHub: ask for a code to type at github.com/login/device)
 //                     { t: "github-poll" }   (has the player typed the code yet?)
@@ -34,6 +35,7 @@
 //                     { t: "ground", id, on }   (that player sat on the ground or got up)
 //                     { t: "emote", id, e }   (that player popped an emote; only relayed, never kept)
 //                     { t: "fish", id, fish }   (that player's line: [x, z] of the bobber, or null when it is in)
+//                     { t: "whale", playerId, a, at, jumpAt, until }   (that player's catch called the whale to a; everyone in the scene animates the same jump)
 //                     { t: "hold", item }   (what you hold: 0 nothing, 1 laptop, 2 coffee, 3 book, 4 cigarette; the client decides when it shows)
 //                     { t: "seat", id, seat, n }   (who sits where; n only on a correction to the sender)
 //                     { t: "ttt", game }
@@ -224,6 +226,7 @@ import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
 import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
+import { LAKE_WHALE_LINE_MS, sweepLakeWhales, tryStartLakeWhale, whaleCanHear } from "./lake-whale.js";
 
 const DIRS = ["down", "up", "left", "right"];
 const cleanText = (s, max) =>
@@ -751,6 +754,8 @@ export class Room {
     server.send(JSON.stringify({ t: "you", id, v: this.env.VERSION?.id || "", now: Date.now(), token: leaveToken }));
     const radio = await this.state.storage.get("radio");
     if (radio) server.send(JSON.stringify({ t: "radio", command: radio }));
+    const whale = await this.state.storage.get("whale:" + room);
+    if (whale?.until > Date.now()) server.send(JSON.stringify({ t: "whale", ...whale }));
     // the capybara and the cats live in the town
     const capy = room === HOME && (await this.state.storage.get("capy"));
     if (capy) server.send(JSON.stringify({ t: "capy", ...capy }));
@@ -1043,9 +1048,18 @@ export class Room {
     } else if (m.t === "fish") {
       // the fishing line is out (where the bobber floats, in the town) or back in. Kept on the
       // player, so whoever joins later sees it; the timer itself stays in that player's browser
+      const catchSpot = m.caught === true && m.on !== true ? p.fish : null;
+      const outFor = p.fish ? Date.now() - p.fishAt : 0;
+      if (m.on === true && !p.fish) p.fishAt = Date.now();
       p.fish = m.on === true ? [number(m.x), number(m.z)] : null;
       ws.serializeAttachment(p);
       say({ t: "fish", id: p.id, fish: p.fish }, ws);
+      // A catch rolls for the whale. The timer is the browser's, so the room can't tell a real catch from a
+      // made-up one: it takes a line that was out on water near the player for as long as the shortest focus
+      // (kept on the player: the buckets above are forgotten when the room sleeps). Otherwise it only comes in.
+      if (catchSpot && outFor >= LAKE_WHALE_LINE_MS && whaleCanHear(room, catchSpot, p)) {
+        await this.queueTtt(() => tryStartLakeWhale({ storage: this.state.storage, playerId: p.id, catchSpot, room, broadcast: (event) => say(event) }));
+      }
     } else if (m.t === "cat") {
       if (typeof m.id !== "string" || !CAT_IDS.includes(m.id)) return;
       const now = Date.now();
@@ -1614,6 +1628,7 @@ export class Room {
     await this.maybeStartCatRide(Date.now());
     await this.maybeStartOwlVisit(Date.now());
     await this.rpsSweep(Date.now()).catch(() => {}); // never in the way of the next alarm
+    await sweepLakeWhales(this.state.storage, ROOMS, now);
     if (this.openSockets().length > 0) await this.state.storage.setAlarm(Date.now() + HEARTBEAT_CHECK_MS);
     await this.tttQueue;
   }

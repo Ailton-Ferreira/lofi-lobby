@@ -16,6 +16,7 @@ import { createEmotes, createEmotePicker } from "./emotes.js";
 import { createMovementInput } from "./movement-input.js";
 import { EMOTE_EVERY_MS, emoteIndex } from "./emote-list.js";
 import { createJumpingFish } from "./fish.js";
+import { createWhale } from "./whale.js";
 import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
@@ -346,9 +347,10 @@ const waterMaterial = new THREE.MeshPhongMaterial({
   opacity: 0.92,
   side: THREE.DoubleSide,
 });
-waterMaterial.onBeforeCompile = (shader) => {
+// uIce: whose ice (the pond's, or none)
+const waterShader = (uIce) => (shader) => {
   shader.uniforms.uTime = waterUniforms.uTime;
-  shader.uniforms.uIce = waterUniforms.uIce;
+  shader.uniforms.uIce = uIce;
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
     .replace(
@@ -389,6 +391,16 @@ float band = smoothstep(0.75, 1.0, wave(vWorld.xz, vec2(0.6, 0.8), 0.9, 0.8) * w
 float sparkle = pow(max(0.0, wave(vWorld.xz, vec2(1.0, 0.2), 7.0, 4.0) * wave(vWorld.xz, vec2(-0.3, 1.0), 6.0, 3.3)), 12.0);
 gl_FragColor.rgb += (vec3(0.10, 0.25, 0.6) * band * 0.06 + vec3(0.7, 0.8, 1.0) * sparkle * 0.07) * (1.0 - uIce);`,
     );
+};
+waterMaterial.onBeforeCompile = waterShader(waterUniforms.uIce);
+// water that never freezes, over the frozen pond: what shows in the holes the whale breaks in the ice
+const openWaters = [];
+const openWater = () => {
+  const m = waterMaterial.clone();
+  m.onBeforeCompile = waterShader({ value: 0 });
+  m.forceSinglePass = true; // flat: one pass is enough
+  openWaters.push(m);
+  return m;
 };
 
 // The FBX points to the texture at an absolute Windows path: redirect to the local atlas.
@@ -1718,9 +1730,11 @@ function applyLook(look) {
   candleLight = look.lampIntensity * 0.06;
   for (const g of lampGlows) g.material.opacity = look.glowOpacity;
   lightMaterial.color.copy(look.lantern);
-  waterMaterial.color.copy(look.waterColor);
-  waterMaterial.emissive.copy(look.waterEmissive);
-  waterMaterial.specular.copy(look.waterSpecular).lerp(SUNSET_SUN, 0.6 * dusk);
+  for (const m of [waterMaterial, ...openWaters]) {
+    m.color.copy(look.waterColor);
+    m.emissive.copy(look.waterEmissive);
+    m.specular.copy(look.waterSpecular).lerp(SUNSET_SUN, 0.6 * dusk);
+  }
 }
 
 const TIME_MODES = ["night", "day", "auto", "real"];
@@ -4359,6 +4373,15 @@ try {
   const saved = JSON.parse(localStorage.getItem("position") || "null")?.scene;
   if (isScene(saved)) sceneId = saved;
 } catch {}
+// Local visual preview only: ?whale-preview=lobby | ice | lago | lago-ice (&spot=x,z: where the bobber is).
+const previewParams = import.meta.env.DEV ? new URLSearchParams(location.search) : null;
+const whalePreview = previewParams?.has("whale-preview") ? previewParams.get("whale-preview") || "lago" : null;
+if (whalePreview) {
+  sceneId = whalePreview.startsWith("lago") ? "lago" : HOME;
+  if (sceneId === "lago") pos.set(-2, 0, -8);
+  else pos.set(0, 0, 22);
+  dir = "left";
+}
 let NAME = "trainer";
 try {
   NAME =
@@ -4699,6 +4722,14 @@ function connect() {
     else if (m.t === "note-reply") wall.onNoteReply(m.noteId, m.reply, m.replies);
     else if (m.t === "note-reply-del") wall.onNoteReplyDeleted(m.noteId, m.replyId, m.replies);
     else if (m.t === "capy") capyWasFed(m);
+    else if (m.t === "whale") {
+      whale.set(m, sceneId);
+      if (m.playerId === myId) showBubble(sprite, "something huge is pulling your line!");
+      else {
+        const o = others.get(m.playerId);
+        if (o) showBubble(o.mesh, "something huge is pulling their line!");
+      }
+    }
     else if (m.t === "stone") stoneThrown(m);
     else if (m.t === "emote") emoteReceived(m);
     else if (m.t === "cat") catWasFed(m);
@@ -6114,6 +6145,15 @@ function updateCapy() {
 // everyone; others animate the same path from your hand (src/stones.js).
 const stones = createStones(scene, { surfaceY: (x, z) => topHeight(x, z), camera, frozen: () => pondFrozen });
 const fish = createJumpingFish(scene, { camera, hash: catHash, waterY, splash: stones.splash });
+// open water for the whale: the same answer for everyone, whatever each one sees of it
+const whaleWater = (x, z) =>
+  sceneId !== HOME
+    ? lakeCellAt(x, z) === "~"
+    : pond
+      ? pond.wet(x, z) // its tiles: the box around them has land and the island in it
+      : !!pondBox && x > pondBox.min.x + 1.2 && x < pondBox.max.x - 1.2 && z > pondBox.min.z + 1.2 && z < pondBox.max.z - 1.2;
+const whale = createWhale(scene, { renderer, camera, waterY, isWater: whaleWater, openWater });
+let nextWhalePreview = 0;
 const STONE_NEAR = 4.5; // how close to the pond you must be
 const STONE_EVERY_MS = 1200;
 let lastStone = 0;
@@ -6553,7 +6593,7 @@ const fishing = createFishing({
   feetDepth: (mesh) => useFeetDepth(mesh, myFeet, 12),
   camera,
   shape: (d) => bodyShape(sprite.material.map, CHARACTER.cfg, d),
-  onChange: (target) => sendFish(target),
+  onChange: (target, meta) => sendFish(target, meta),
   context: () => ({ scene: sceneId, night: dayAmount < 0.35, raining: rainAmount >= 0.35, pier: sceneId !== HOME && lakeCellAt(pos.x, pos.z) === "=" }),
   titlePrefix: () => (unreadMentions > 0 ? `(${unreadMentions}) ` : ""),
   alertsMuted,
@@ -6561,8 +6601,8 @@ const fishing = createFishing({
 // tells the room your line is out (where the bobber is) or back in, so the others see it; the
 // timer stays yours. A function declaration: createFishing above may call it while it starts
 // (a saved line whose fish got away while the tab was closed).
-function sendFish(target) {
-  if (ws?.readyState === 1) ws.send(JSON.stringify(target ? { t: "fish", on: true, x: target.x, z: target.z } : { t: "fish", on: false }));
+function sendFish(target, meta) {
+  if (ws?.readyState === 1) ws.send(JSON.stringify(target ? { t: "fish", on: true, x: target.x, z: target.z } : { t: "fish", on: false, ...(meta?.caught && { caught: true }) }));
 }
 const _waterFrom = new THREE.Vector3();
 /** @returns {number | null} the height of the water at (x, z), or null where there is none (or the town isn't loaded yet) */
@@ -6851,7 +6891,8 @@ function loop() {
   if (quality.ambient) waterUniforms.uTime.value += dt;
   // the pond freezes over (or thaws) in a few seconds
   const ice = waterUniforms.uIce;
-  if (ice.value !== (pondFrozen ? 1 : 0)) ice.value = pondFrozen ? Math.min(1, ice.value + dt * 0.4) : Math.max(0, ice.value - dt * 0.4);
+  const showIce = whalePreview ? whalePreview.endsWith("ice") : pondFrozen;
+  if (ice.value !== (showIce ? 1 : 0)) ice.value = showIce ? Math.min(1, ice.value + dt * 0.4) : Math.max(0, ice.value - dt * 0.4);
   // candles: the light and the flames waver a little
   const waver = quality.ambient
     ? 0.85 + 0.15 * Math.sin(waterUniforms.uTime.value * 9) * Math.sin(waterUniforms.uTime.value * 5.3)
@@ -6869,7 +6910,7 @@ function loop() {
   christmasTree?.update(performance.now() / 1000, dayAmount);
   if (sceneId !== HOME) lakeXmas?.update(performance.now() / 1000, dayAmount);
   stones.update(dt);
-  if (pondBox && sceneId === HOME && !pondFrozen) fish.update(roomNow(), pondBox, pond); // the town pond's fish: not under the ice, not in another scene
+  if (pondBox && sceneId === HOME && !showIce) fish.update(roomNow(), pondBox, pond); // the town pond's fish: not under the ice, not in another scene
   updateFireflies();
   let dx = 0,
     dz = 0;
@@ -6973,6 +7014,13 @@ function loop() {
   updatePlaceCard(now);
   updateFrog();
   updateFishing();
+  if (whalePreview && (sceneId === "lago" ? lake : pondBox) && !gamePaused && roomNow() >= nextWhalePreview) {
+    const at = roomNow();
+    const [x, z] = previewParams.get("spot")?.split(",").map(Number) ?? (sceneId === HOME ? [0, 31] : [-12, -8]);
+    whale.set({ a: { x, z }, at, jumpAt: at + 3000, until: at + 10000 }, sceneId);
+    nextWhalePreview = at + 12000;
+  }
+  whale.update(roomNow(), sceneId, waterUniforms.uIce.value);
   updateCats();
   updateLucario();
   updateOcclusion();
