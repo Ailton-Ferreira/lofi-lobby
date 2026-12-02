@@ -17,6 +17,7 @@ import { createJumpingFish } from "./fish.js";
 import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
 import { createCapybara, CAPY_NEAR, CAPY_RADIUS, PHRASES as CAPY_PHRASES, CHRISTMAS_PHRASES, isChristmas } from "./capybara.js";
 import { SCENES, HOME, isScene, portalAt } from "./scenes.js";
+import { placeAt } from "./places.js";
 import { createLake } from "./lake.js";
 import { createColumns } from "./columns.js";
 import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
@@ -5947,6 +5948,34 @@ async function travel(portal) {
   travelFade.classList.remove("on");
   travelling = false;
 }
+// walking into a part of a scene (the main street, the pond, the park, the Lago): its name shows for a
+// moment at the top of the screen. Only once you have stayed there a little (no flicker on a line), never
+// while seated (the rides cross the whole town), and a place shown less than a minute ago stays quiet.
+const placeCard = Object.assign(document.createElement("div"), { id: "place-card", ariaHidden: "true" });
+placeCard.append(document.createElement("b"), document.createElement("small"));
+placeCard.addEventListener("animationend", () => placeCard.classList.remove("on"));
+document.body.append(placeCard);
+const elPauseScreen = document.querySelector("#enter");
+const PLACE_SETTLE_MS = 800;
+const PLACE_QUIET_MS = 60_000;
+const placeShownAt = new Map(); // place id -> when its name last showed
+let placeHere = null, placeHereSince = 0, placeLastShown = null;
+function updatePlaceCard(now) {
+  if (travelling || mySeat >= 0 || !elPauseScreen.hidden) return;
+  const place = placeAt(sceneId, pos.x, pos.z);
+  if (!place) return;
+  if (place.id !== placeHere) return void ((placeHere = place.id), (placeHereSince = now));
+  if (place.id === placeLastShown || now - placeHereSince < PLACE_SETTLE_MS) return;
+  placeLastShown = place.id;
+  if (now - (placeShownAt.get(place.id) ?? -Infinity) < PLACE_QUIET_MS) return;
+  placeShownAt.set(place.id, now);
+  placeCard.firstChild.textContent = place.name;
+  placeCard.lastChild.textContent = place.scene;
+  placeCard.classList.remove("on");
+  void placeCard.offsetWidth; // start the animation again
+  placeCard.classList.add("on");
+}
+
 // near a portal, a hint over it says where it goes
 function updatePortalHint() {
   let near = null;
@@ -6334,6 +6363,7 @@ function loop() {
   if (quality.ambient) updateOwls();
   if (sceneId !== HOME) lake?.update(waterUniforms.uTime.value, 1 - dayAmount, mySeat === 0 || mySeat === 1 || seatTaken(0) || seatTaken(1), quality.ambient);
   updatePortalHint();
+  updatePlaceCard(now);
   updateFishing();
   updateCats();
   updateLucario();
