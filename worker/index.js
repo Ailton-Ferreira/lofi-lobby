@@ -1365,7 +1365,9 @@ export class Room {
   async adminLogin(req) {
     const ip = req.headers.get("CF-Connecting-IP") || "local";
     if (!this.allowed({ ip }, "auth")) return Response.json({ error: "slow down" }, { status: 429 });
-    if (!(Number(req.headers.get("Content-Length")) <= LOGIN_BYTES)) return Response.json({ error: "bad request" }, { status: 400 });
+    // the length has to be said (a streamed body says none): nothing bigger is ever read
+    const size = Number(req.headers.get("Content-Length"));
+    if (!(size > 0 && size <= LOGIN_BYTES)) return Response.json({ error: "bad request" }, { status: 400 });
     let m;
     try { m = JSON.parse(await req.text()); } catch { return Response.json({ error: "bad request" }, { status: 400 }); }
     const check = await this.checkAdmin(ip, m?.password);

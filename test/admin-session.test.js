@@ -42,7 +42,10 @@ test("logging out ends that session only, also for a connection already open", a
 test("changing the password ends every session, and no password means no admin", async () => {
   const storage = new Storage();
   const token = await new AdminSessions(storage, "old").open();
+  const key = await new AdminSessions(storage, "old").find(token);
+  assert.ok(key);
   assert.equal(await new AdminSessions(storage, "new").find(token), null);
+  assert.equal(await new AdminSessions(storage, "new").holds(key), false, "a connection open since before the change");
   assert.equal(await new AdminSessions(storage, undefined).find(token), null);
 });
 

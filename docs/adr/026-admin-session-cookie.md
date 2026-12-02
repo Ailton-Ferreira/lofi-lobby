@@ -14,7 +14,7 @@ After `/admin`, the browser kept `ADMIN_PASSWORD` itself in `localStorage` and s
 
 - **The password is sent once**, to `POST /api/admin/login` (site's own origin only, 5 tries and then one every 10 s per IP, on top of the lockout that was there).
 - **The browser gets a random session in a cookie**: `HttpOnly` (no script reads it), `Secure`, `SameSite=Strict`, 7 days. It goes by itself with the WebSocket and every request, so no admin message carries a secret.
-- **The room keeps only an HMAC of the session**, keyed with `ADMIN_PASSWORD`, and when it ends ([`worker/admin.js`](../../worker/admin.js)). Changing the secret ends every session. At most 10 are open.
+- **The room keeps only an HMAC of the session**, keyed with `ADMIN_PASSWORD`, and when it ends ([`worker/admin.js`](../../worker/admin.js)). Changing the secret ends every session, also on connections already open: each record carries a second HMAC that only the password it was opened with gives. At most 10 are open.
 - **Every admin action asks again** if the session still holds, so `/logout` also takes the right from connections already open.
 - **`localStorage` keeps only `admin = 1`**, which shows the buttons and gives no right. A password saved by an older build is deleted when the page loads.
 

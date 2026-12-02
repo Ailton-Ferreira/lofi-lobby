@@ -977,7 +977,7 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
   });
 
   async function claim(n) {
-    const r = await fetch(`/api/notes/${n.id}/claim`, { method: "POST", headers: { "X-Wall-Key": wallKey(true) } });
+    const r = await fetch(`/api/notes/${encodeURIComponent(n.id)}/claim`, { method: "POST", headers: { "X-Wall-Key": wallKey(true) } });
     const body = await r.json().catch(() => ({}));
     if (r.ok) return onNoteEdited(body.note);
     const el = cards.get(n.id)?.querySelector(".acts button");

@@ -4451,7 +4451,7 @@ function connect() {
       addToHistory("system", m.msg);
     } else if (m.t === "who") showWho(m);
     else if (m.t === "admin") {
-      if (m.id === myId) meAdmin = true;
+      if (m.id === myId) rememberAdmin();
       const o = others.get(m.id);
       if (o) o.admin = true;
     }
@@ -4800,6 +4800,12 @@ function showBubble(owner, text, mention = false) {
 let IS_ADMIN = false;
 // "admin" only says which buttons to show: the room checks the session cookie, which no script can read
 try { IS_ADMIN = localStorage.getItem("admin") === "1"; } catch {}
+// the room said this connection is the admin's: show the controls, whatever this browser had saved
+function rememberAdmin() {
+  try { localStorage.setItem("admin", "1"); } catch {}
+  IS_ADMIN = meAdmin = true;
+  document.querySelector("#admin").hidden = false;
+}
 function forgetAdmin() {
   try { localStorage.removeItem("admin"); } catch {}
   IS_ADMIN = meAdmin = false;
@@ -5122,9 +5128,12 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   if (/^\/github$/i.test(text)) return startGithubLogin();
   if (/^\/github (out|logout)$/i.test(text)) return githubLogout();
   if (/^\/logout$/i.test(text)) {
-    forgetAdmin();
     fetch("/api/admin/logout", { method: "POST" })
-      .then((r) => { if (!r.ok) throw new Error(); location.reload(); })
+      .then((r) => {
+        if (!r.ok) throw new Error();
+        forgetAdmin(); // only now: if it failed, the session still holds
+        location.reload();
+      })
       .catch(() => addToHistory("system", "could not log out, try /logout again"));
     return;
   }
