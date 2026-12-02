@@ -1343,7 +1343,8 @@ const SEAT_GAP = 1.1; // seat center, sideways from the bench center
 // There is no sitting frame: a sitter is the whole standing frame raised so the
 // hips rest on the seat and the short legs hang in front of it.
 const SIT_LIFT = 0.95; // height of the sprite's origin (feet) over the ground
-const SIT_RANGE = 3.6; // how close you must be to a seat to sit
+const SEAT_FIRST = 1.5; // an animal has to be this much nearer than a free seat for E to be its
+const SIT_RANGE = 4; // how close you must be to a seat to sit (from behind the middle of a bench too)
 const SIDE_SEAT_FORWARD = 0.2; // on side benches, how far from the seat's middle toward its front
 const FACING = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] };
 const benches = []; // { x, y, z, face }
@@ -7137,7 +7138,7 @@ function cabinDoorAction() {
 let eNow = null;
 /**
  * What E does right now: the line if it is out, standing up if seated, the cabin doorway,
- * then the wall, the closest animal (capybara or cat), and last the pond's edge or the free seat.
+ * then the wall, the closest animal (unless a free seat is about as close), and last the pond's edge or the free seat.
  * Only that action's prompt shows.
  * @param {number} [seat] nearest free seat, if already known this frame
  * @returns {"fish" | "stand" | "enter-cabin" | "exit-cabin" | "door" | "wall" | "news" | "farm" | "mail" | "telescope" | "capy" | "cat" | "cast" | "sit" | null}
@@ -7155,7 +7156,9 @@ function eAction(seat = nearestFreeSeat()) {
   if (nearBed()) return "farm";
   if (findNearMail()) return "mail";
   if (nearTelescope()) return "telescope";
-  const animal = closestAnimal(isTttSeat(seat) ? seatDistance(seat) : Infinity);
+  // the cats, the capybara and Lucario walk right where the benches are: by a seat, E is for the animal only
+  // when it is clearly the nearer one
+  const animal = closestAnimal(isTttSeat(seat) ? seatDistance(seat) : seat >= 0 ? seatDistance(seat) - SEAT_FIRST : Infinity);
   if (animal) return animal.kind;
   const spot = fishSpot();
   if (spot && (seat < 0 || spot.d < seatDistance(seat))) return "cast";
