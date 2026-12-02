@@ -4479,6 +4479,9 @@ function connect() {
     else if (m.t === "admin-ok") {
       // the room asks this tab to reload (it runs an old build, see outOfThePond in worker/index.js)
       setTimeout(() => location.reload(), 600);
+    } else if (m.t === "admin-off") {
+      const o = others.get(m.id);
+      if (o) o.admin = false;
     } else if (m.t === "admin-out") {
       forgetAdmin();
       addToHistory("system", "your admin session ended: type /admin to log in again");

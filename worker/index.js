@@ -59,7 +59,7 @@
 //                     { t: "replaced" } (the same browser entered again, in another tab: the server closes this
 //                                        one; don't reconnect until the player asks to play here)
 //                     { t: "admin", id } (that player logged in as admin; players and chat also carry admin: true)
-//                     { t: "admin-out" } (this connection's admin session ended)
+//                     { t: "admin-out" } (this connection's admin session ended) | { t: "admin-off", id } (that player's did)
 //   POST /api/leave   { id, token } (pagehide beacon: closes that socket immediately using its per-connection token)
 //
 // Security (the client is public, so nothing coming from it is trusted):
@@ -724,6 +724,8 @@ export class Room {
     if (path === "/api/github") return this.githubHook(req);
     if (path === "/internal/archive") { await this.archive(); return new Response("ok"); }
     if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
+    // the admin session's storage key, never the session itself; before the counts below, which nothing may come after
+    const adm = await this.adminSessions.find(sessionOf(req));
     const active = this.openSockets();
     if (active.length >= MAX_PLAYERS) return new Response("room is full", { status: 503 });
     const ip = req.headers.get("CF-Connecting-IP") || "local";
@@ -737,7 +739,6 @@ export class Room {
     const id = crypto.randomUUID().slice(0, 8);
     const leaveToken = crypto.randomUUID();
     const connectedAt = Date.now();
-    const adm = await this.adminSessions.find(sessionOf(req)); // the hash's key, never the session itself
     // hibernation: the DO can sleep with connections open; each player's
     // state lives on its own socket (serializeAttachment)
     this.state.acceptWebSocket(server);
@@ -1353,14 +1354,25 @@ export class Room {
   // while its connections stay open.
   async isAdmin(ws, p) {
     if (await this.adminSessions.holds(p.adm)) return true;
-    const now = ws.deserializeAttachment();
-    if (now?.adm) {
-      delete now.adm;
-      delete now.admin;
-      ws.serializeAttachment(now);
-    }
-    ws.send(JSON.stringify({ t: "admin-out" }));
+    this.dropAdmin(ws);
     return false;
+  }
+  // this connection is not the admin's any more: its right, and the badge the others see
+  dropAdmin(ws) {
+    const p = ws.deserializeAttachment();
+    if (p?.adm) {
+      delete p.adm;
+      delete p.admin;
+      ws.serializeAttachment(p);
+      this.broadcast({ t: "admin-off", id: p.id }, ws, roomOf(p));
+    }
+    try { ws.send(JSON.stringify({ t: "admin-out" })); } catch {}
+  }
+  // ends the session a browser sent, and takes the right from every connection that came with it
+  async endAdminSession(req) {
+    const key = await this.adminSessions.close(sessionOf(req));
+    if (!key) return;
+    for (const ws of this.openSockets()) if (ws.deserializeAttachment()?.adm === key) this.dropAdmin(ws);
   }
   async adminLogin(req) {
     const ip = req.headers.get("CF-Connecting-IP") || "local";
@@ -1372,10 +1384,11 @@ export class Room {
     try { m = JSON.parse(await req.text()); } catch { return Response.json({ error: "bad request" }, { status: 400 }); }
     const check = await this.checkAdmin(ip, m?.password);
     if (!check.ok) return Response.json({ error: check.msg }, { status: 401 });
+    await this.endAdminSession(req); // the cookie is about to be replaced: its session would be left with no way to log out
     return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(await this.adminSessions.open()), "Cache-Control": "no-store" } });
   }
   async adminLogout(req) {
-    await this.adminSessions.close(sessionOf(req));
+    await this.endAdminSession(req);
     return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(""), "Cache-Control": "no-store" } });
   }
   // the password, on a login only; failures counted per IP in storage, so reconnecting doesn't reset them
