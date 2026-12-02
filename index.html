@@ -489,10 +489,13 @@
       if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "f") toggleFs();
     });
   }
-  // admin mode: type /admin in the chat and the password (it's saved after the server accepts it);
+  // admin mode: type /admin in the chat and the password (the browser gets a session cookie, never keeps the password);
   // /logout leaves. The server checks the password (ADMIN_PASSWORD secret); here it only shows the buttons.
   let isAdmin = false;
-  try { isAdmin = !!localStorage.getItem("admin-password"); } catch {}
+  try {
+    localStorage.removeItem("admin-password"); // browsers used to keep the password itself
+    isAdmin = localStorage.getItem("admin") === "1";
+  } catch {}
   const panel = document.querySelector("#admin");
   panel.hidden = !isAdmin;
   panel.addEventListener("click", (e) => {

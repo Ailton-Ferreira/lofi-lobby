@@ -4346,7 +4346,6 @@ async function checkBuild() {
   buildChecking = false;
 }
 setInterval(checkBuild, BUILD_CHECK_MS);
-let pendingPassword = ""; // typed after /admin, saved only if the server accepts it
 let kicked = false; // kicked or banned: stay out instead of reconnecting
 // one character per browser: every tab here sends the same random id, and the newest one takes over
 function newPlayerKey() {
@@ -4383,11 +4382,7 @@ function connect() {
     if (myHold) sendHold();
     if (onGround) sendGround(); // reconnected while sitting on the ground
     if (fishing.spot()) sendFish(fishing.spot().target); // reconnected (or reloaded) with the line out
-    // a saved admin logs in again quietly, so everyone sees the admin badge
-    let password = "";
-    try { password = localStorage.getItem("admin-password") || ""; } catch {}
-    if (password) sock.send(JSON.stringify({ t: "auth", password, quiet: true }));
-    // and so does a contributor who logged in with GitHub before
+    // a contributor who logged in with GitHub before (the admin's session is a cookie: it came with the connection)
     const session = githubSession();
     if (session) sock.send(JSON.stringify({ t: "github", session }));
   };
@@ -4482,10 +4477,11 @@ function connect() {
     }
     else if (m.t === "news") news.changed();
     else if (m.t === "admin-ok") {
-      // the server accepted the password typed after /admin: keep it and reload to show the controls
-      try { localStorage.setItem("admin-password", pendingPassword); } catch {}
-      addToHistory("system", "admin ok");
+      // the room asks this tab to reload (it runs an old build, see outOfThePond in worker/index.js)
       setTimeout(() => location.reload(), 600);
+    } else if (m.t === "admin-out") {
+      forgetAdmin();
+      addToHistory("system", "your admin session ended: type /admin to log in again");
     } else if (m.t === "goto") {
       // the room put you somewhere (the spawn: your spot was in the pond, or the admin sent you back)
       if (Number.isFinite(m.x) && Number.isFinite(m.z) && mySeat < 0) {
@@ -4613,11 +4609,9 @@ if (MULTIPLAYER) {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && ws?.readyState === 1) ws.send("ping");
   });
-  // radio admin commands go to the server, with the saved password
+  // radio admin commands go to the server, which knows the admin's connection
   connectRadioToServer((idx) => {
-    let password = "";
-    try { password = localStorage.getItem("admin-password") || ""; } catch {}
-    if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "radio", idx, password }));
+    if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "radio", idx }));
   });
 }
 
@@ -4804,7 +4798,14 @@ function showBubble(owner, text, mention = false) {
 
 // ---- Admin: click a name (above a trainer or in the chat) to kick or ban ----
 let IS_ADMIN = false;
-try { IS_ADMIN = !!localStorage.getItem("admin-password"); } catch {}
+// "admin" only says which buttons to show: the room checks the session cookie, which no script can read
+try { IS_ADMIN = localStorage.getItem("admin") === "1"; } catch {}
+function forgetAdmin() {
+  try { localStorage.removeItem("admin"); } catch {}
+  IS_ADMIN = meAdmin = false;
+  modMenu.hidden = true;
+  document.querySelector("#admin").hidden = true;
+}
 const modMenu = Object.assign(document.createElement("div"), { id: "mod-menu", className: "glass", hidden: true });
 document.body.append(modMenu);
 // A click on a name: whose it is now (they may have logged in since that chat line), then the profile
@@ -4819,10 +4820,8 @@ function nameClicked(e, id, seen) {
 }
 function openModMenu(e, id, name, who) {
   e.stopPropagation();
-  let password = "";
-  try { password = localStorage.getItem("admin-password") || ""; } catch {}
   // ask the server who this is (IP tag and other names); the answer fills the menu in (showWho)
-  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "who", id, password }));
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "who", id }));
   modMenu.dataset.id = id;
   modMenu.replaceChildren(
     Object.assign(document.createElement("b"), { textContent: name }),
@@ -4835,9 +4834,7 @@ function openModMenu(e, id, name, who) {
     ...["spawn", "kick", "ban"].map((action) => {
       const b = Object.assign(document.createElement("button"), { type: "button", textContent: action === "spawn" ? "to spawn" : action });
       b.addEventListener("click", () => {
-        let password = "";
-        try { password = localStorage.getItem("admin-password") || ""; } catch {}
-        if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "mod", action, id, password }));
+        if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "mod", action, id }));
         modMenu.hidden = true;
       });
       return b;
@@ -5125,8 +5122,10 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   if (/^\/github$/i.test(text)) return startGithubLogin();
   if (/^\/github (out|logout)$/i.test(text)) return githubLogout();
   if (/^\/logout$/i.test(text)) {
-    try { localStorage.removeItem("admin-password"); } catch {}
-    location.reload();
+    forgetAdmin();
+    fetch("/api/admin/logout", { method: "POST" })
+      .then((r) => { if (!r.ok) throw new Error(); location.reload(); })
+      .catch(() => addToHistory("system", "could not log out, try /logout again"));
     return;
   }
   // the box stays open to keep talking; Enter on an empty box (or Esc) goes back to walking
@@ -5136,9 +5135,7 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   }
   // admin: /unban lifts every ban (kick and ban are on the names, see openModMenu)
   if (/^\/unban$/i.test(text) && MULTIPLAYER && ws?.readyState === 1) {
-    let password = "";
-    try { password = localStorage.getItem("admin-password") || ""; } catch {}
-    ws.send(JSON.stringify({ t: "mod", action: "unban", password }));
+    ws.send(JSON.stringify({ t: "mod", action: "unban" }));
     return;
   }
   if (social.sendChat(text)) return; // a private chat's tab is open: it goes to that friend only
@@ -5168,12 +5165,20 @@ function closeAdminLogin() {
   adminPw.value = "";
   adminLogin.hidden = true;
 }
-adminLogin.addEventListener("submit", (e) => {
+adminLogin.addEventListener("submit", async (e) => {
   e.preventDefault();
-  pendingPassword = adminPw.value;
+  const password = adminPw.value;
   closeAdminLogin();
-  if (pendingPassword && ws?.readyState === 1)
-    ws.send(JSON.stringify({ t: "auth", password: pendingPassword }));
+  if (!password) return;
+  try {
+    const r = await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+    if (!r.ok) return addToHistory("system", (await r.json().catch(() => ({}))).error || "could not log in");
+    try { localStorage.setItem("admin", "1"); } catch {}
+    addToHistory("system", "admin ok");
+    setTimeout(() => location.reload(), 600); // connects again with the session, and shows the controls
+  } catch {
+    addToHistory("system", "could not log in, try again");
+  }
 });
 adminLogin.querySelector("[data-cancel]").addEventListener("click", closeAdminLogin);
 adminPw.addEventListener("keydown", (e) => e.key === "Escape" && closeAdminLogin());
