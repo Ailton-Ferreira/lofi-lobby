@@ -131,6 +131,7 @@ export const FALLS = [
 ];
 export const TABLE_BENCH = 1.6; // from a table's middle to the middle of each of its benches
 export const PORTAL_COLS = [15, 16]; // the path's columns at the bottom edge
+export const FIRE_LOG = 2.3; // from the campfire's middle to the middle of its log
 
 export function lakeLayout(seed = 20261127) {
   const rnd = random(seed);
@@ -142,6 +143,11 @@ export function lakeLayout(seed = 20261127) {
   // the swing sits on the right side of the north clearing, leaving the back open for the cabin
   const swing = { ...at(18.0, 5.8), w: 6.6, d: 2 };
   const tables = [at(5, 18.5), at(10.5, 18.5)].map((p) => ({ ...p, w: 4.8, d: 4.4 }));
+  // a campfire on the shore south of the pier, with a log behind it to sit on, facing the camera over
+  // the fire with the water at your back: somewhere to gather and talk, which the town doesn't have.
+  // One log only: the Lago's seats stop at 16 (seat ids from 16 up are the town's carousel horses)
+  const fire = at(9.5, 15);
+  const campfire = { ...fire, r: 1.1, logs: [{ x: fire.x, z: fire.z - FIRE_LOG, w: 4.6, d: 1.2 }] };
   // two benches like the town's beside the path, looking at it
   const benches = [
     { x: cx(14) + 0.9, z: cz(18), face: "right", w: 1.7, d: 4.8 },
@@ -157,6 +163,8 @@ export function lakeLayout(seed = 20261127) {
       { x: t.x, z: t.z - TABLE_BENCH - 1.05, face: "down" }, // the far side, facing the camera
       { x: t.x, z: t.z + TABLE_BENCH + 1.05, face: "up" }, // the near side, back to the camera
     ]),
+    // the campfire's log, like a table's far bench: facing the camera, over the fire
+    { x: campfire.x, z: campfire.z - FIRE_LOG - 1.05, face: "down" },
   ];
   const crates = [at(9, 9, -0.6, 0.4), at(9, 9, 0.6, 0.4), at(9, 9, 0, 0.3)].map((p, i) => ({ ...p, y: i === 2 ? 1 : 0 }));
   const roundTrees = [at(12, 15), at(19, 17, 0.5), at(3, 22, 0.4), at(18.5, 9.5)].map((p) => ({ ...p, s: 0.9 + rnd() * 0.3, r: 1.6 }));
@@ -212,7 +220,7 @@ export function lakeLayout(seed = 20261127) {
         if (!insideCabin(fl)) flowers.push(fl);
       }
     }
-  return { board, lamp, swing, cabin, tables, benches, seats, crates, roundTrees, pines, rocks, lilies, cattails, flowers };
+  return { board, lamp, swing, cabin, tables, benches, campfire, seats, crates, roundTrees, pines, rocks, lilies, cattails, flowers };
 }
 
 // Collision without raycasts: the tile under you (water and cliff are walls, the pier is floor),
@@ -226,7 +234,8 @@ export function createBlocker(layout, cell = 8) {
   for (const list of [layout.pines, layout.roundTrees]) list.forEach(add);
   layout.rocks.filter((r) => r.r > 0).forEach(add);
   add({ x: layout.lamp.x, z: layout.lamp.z, r: 0.9 });
-  for (const b of [layout.board, layout.swing, ...layout.tables, ...layout.benches]) add({ ...b, box: true });
+  for (const b of [layout.board, layout.swing, ...layout.tables, ...layout.benches, ...layout.campfire.logs]) add({ ...b, box: true });
+  add({ x: layout.campfire.x, z: layout.campfire.z, r: layout.campfire.r });
   // Cabin footprint spans more than one grid cell, so register it directly in every cell it overlaps
   const cab = layout.cabin;
   if (cab) {

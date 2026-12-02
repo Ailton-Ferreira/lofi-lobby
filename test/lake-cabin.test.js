@@ -8,21 +8,32 @@ test("cabin exterior dimensions and doorway approach are valid", () => {
 });
 
 test("cabin interior spawn and walkways are free while furniture and walls block", () => {
-  // Spawn point at entrance and central rug walkway are walkable
+  // Spacious room proportions
+  assert.ok(CABIN_INTERIOR.w >= 34 && CABIN_INTERIOR.d >= 26 && CABIN_INTERIOR.wallH >= 10);
+  // Spawn point at entrance and spacious walkways (center, foyer, hearth lounge, gaming floor) are walkable
   assert.equal(isCabinInteriorFree(CABIN_INTERIOR.entry.x, CABIN_INTERIOR.entry.z), true);
   assert.equal(isCabinInteriorFree(0, 0), true);
+  assert.equal(isCabinInteriorFree(5.2, 8.0), true);
+  assert.equal(isCabinInteriorFree(-11.2, -2.2), true);
+  assert.equal(isCabinInteriorFree(5.2, 0.0), true);
   // Outside walls are blocked
-  assert.equal(isCabinInteriorFree(-12, 0), false);
-  assert.equal(isCabinInteriorFree(0, -10), false);
+  assert.equal(isCabinInteriorFree(-18, 0), false);
+  assert.equal(isCabinInteriorFree(0, -14), false);
   // Hearth, TV stand, floor console, and main sofa block walking through them
-  assert.equal(isCabinInteriorFree(-8.6, -2.0), false); // hearth
-  assert.equal(isCabinInteriorFree(2.8, -6.3), false);  // TV stand
-  assert.equal(isCabinInteriorFree(2.8, -3.5), false);  // console on floor
-  assert.equal(isCabinInteriorFree(2.6, 2.6), false);   // main sofa
-  assert.equal(isCabinInteriorFree(-9.25, 3.6), false);  // west PC desk
-  assert.equal(isCabinInteriorFree(9.25, 7.6), false);   // east PC desk
+  for (const id of ["hearth", "tv-stand", "console", "sofa-main", "sofa-side", "coffee-table"]) {
+    const obs = CABIN_INTERIOR.obstacles.find((o) => o.id === id);
+    assert.ok(obs, `obstacle ${id} exists`);
+    assert.equal(isCabinInteriorFree(obs.x, obs.z), false, `${id} blocks movement`);
+  }
+  // PC desks on the west and east walls of the south wing block movement
+  for (const id of ["pc-w1", "pc-w2", "pc-e1", "pc-e2"]) {
+    const obs = CABIN_INTERIOR.obstacles.find((o) => o.id === id);
+    assert.ok(obs, `obstacle ${id} exists`);
+    assert.equal(isCabinInteriorFree(obs.x, obs.z), false, `${id} blocks movement`);
+  }
   // The walkway from the door to the PC chairs stays open
-  assert.equal(isCabinInteriorFree(-5.5, -4.2), true);
+  assert.equal(isCabinInteriorFree(-13, 6.5), true);
+  assert.equal(isCabinInteriorFree(13, 6.5), true);
   assert.equal(isCabinInteriorFree(0, 8.0), true);
 });
 
