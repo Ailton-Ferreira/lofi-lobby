@@ -564,7 +564,7 @@ const pondBedMaterial = new THREE.MeshLambertMaterial({ color: "#23404f" });
 const POND_GROVE = [
   [-27.6, 33, 0.55, 1.3], [-27.6, 43.5, 0.5, 0.4], [-27.6, 54, 0.55, 2.2],
   [27.6, 33.5, 0.5, 0.2], [27.6, 44, 0.55, 1.7], [27.6, 54.5, 0.5, 2.9],
-  [-15.5, 26.5, 0.5, 0.9], // the newsstand stands at the other corner
+  // none at the pond's top corners: the telescope stands at one and the newsstand at the other
 ];
 // clumps of the model's flowers along the shore and beside the side ways, off them (x, z)
 const POND_FLOWERS = [[-17.6, 30.2], [-17.6, 49], [-27, 38.5], [-27, 49], [-3, 60], [4, 59.5], [8.5, 60.2], [12.5, 59.6], [18.8, 47.5], [27, 39], [17.6, 30.5], [27, 49.5], [-12.5, 26], [12.3, 29.6]];
