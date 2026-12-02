@@ -5348,7 +5348,7 @@ const wall = setupWall({
   getGender: () => GENDER,
   isAdmin: () => IS_ADMIN,
   getSession: githubSession, // a logged-in writer's notes carry their account (the room checks the session)
-  // a writer's name on the wall: their profile (enriched with live room state when they are online)
+  // a writer's name on the wall: their profile (with who they are in the room now, when they wrote it logged in)
   openAuthor: ({ name, gender, n, at }) => {
     const myN = social.myAccount();
     let seen = { name, gender, at };
@@ -5361,15 +5361,7 @@ const wall = setupWall({
           seen = { id, name: o.name || name, color: o.color, gender: o.gender, cap: o.cap, prs: o.prs, online: true, n };
         }
       }
-    } else if (myN < 0 && NAME === name) {
-      seen = { id: myId, name: NAME, color: COLOR, gender: GENDER, cap: myCap(), online: true };
-    } else {
-      const found = [...others.entries()].find(([, o]) => !(o.n >= 0) && o.name === name);
-      if (found) {
-        const [id, o] = found;
-        seen = { id, name: o.name || name, color: o.color, gender: o.gender, cap: o.cap, prs: o.prs, online: true };
-      }
-    }
+    } // a guest is never looked for in the room: only the name would match, and anyone can use that name
     social.openProfile(n, seen);
   },
 });

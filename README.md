@@ -4,7 +4,7 @@
 
 **A 2.5D town at night that you leave open while you study or work**: walk around, chat with a bubble over your head, and hear the same YouTube song as everyone else, at the same second. The system picks the song, like a radio.
 
-Live: **[lofi-lobby.yudiganeko.workers.dev](https://lofi-lobby.yudiganeko.workers.dev)**
+Live: **[lofilobby.com](https://lofilobby.com)**
 
 <p align="center"><img src="docs/assets/hld-light.png" alt="High-level design: you and everyone else connect to a Cloudflare Worker, which routes each room to its own Durable Object, which keeps the radio in sync" width="720"></p>
 
@@ -33,6 +33,8 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 |---|---|
 | Arrows / WASD | walk (Shift runs) |
 | M or the speaker button | mute the radio for you |
+| Shift+M or the bell button | mute the alerts (mentions and fishing) for you |
+| K or the camera button | save a photo of the town, without the interface |
 | Phone: drag anywhere | walk (push to the edge of the ring to run); **chat** button opens the chat |
 | Enter | open the chat; it stays open after sending · Esc or Enter on an empty box goes back to walking |
 | @ in the chat | mention someone in the room (Tab or Enter picks the name); everyone reads it, but it is highlighted for them |
@@ -40,7 +42,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | T by the pond | skip a stone on the water (everyone sees it) |
 | 1 – 6, or the smiley button | pop an emote over your head: love, wow, huh?, vibing, sleepy, yay (everyone in the scene sees it) |
 | C, or the sitting button | sit on the ground, facing the way you stand (any move gets you up) |
-| N or the day/night button | switch between night, day and automatic day/night cycle for you |
+| N or the day/night button | switch between night, day, automatic day/night cycle and your own clock, for you |
 | R or the rain button | turn the rain on or off for you (greyer sky by day) |
 | F or the full screen button | enter or leave full screen (hidden where the browser can't, e.g. iPhone) |
 | L or the gauge button | **L** toggles low graphics; the gauge button opens graphics settings (shadows, lighting fx, rain detail, ambient animations, 75% resolution, 30 fps cap on phones or always; only for you, remembered) |

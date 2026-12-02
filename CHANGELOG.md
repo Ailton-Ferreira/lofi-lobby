@@ -10,7 +10,7 @@
 - **The Lobby Gazette**: a newsstand by the pond. Press **E** in front of it to read the paper (and **E** again to put it down): every merged pull request, newest first, the latest as the front-page story, each with a link to it, its banner (the first picture of the pull request's description) and its author's picture and name, which open their profile in the game (or their GitHub profile if they have no account yet). It fills itself from GitHub, a few minutes after a merge (at once with a GitHub webhook, see `GITHUB_WEBHOOK_SECRET` in `wrangler.toml`). A gold marker turns over the stand when there is something you haven't read ([ADR 022](docs/adr/022-news-board.md)).
 - **Top contributors**, the paper's second page: who had the most pull requests merged, each with their contributor badge and the list of their pull requests.
 - **A banner on every pull request**: the first picture of a pull request's description is printed with its story, so a pull request without one now fails the "PR banner" check; the pull request template asks for it.
-- **Your own messages stand out in the chat**: your lines in the global and local chat get a blue edge and tint, only on your screen, so you find them quickly (a message that names you stays yellow).
+- **Your own messages stand out in the chat**: your lines in the global and local chat get a faint blue tint, only on your screen, so you find them quickly (a message that names you stays yellow).
 - **Chat on either side**: the arrows button in the commands card moves the chat to the left (the other cards go to the right) and back. Remembered, on computers.
 
 ### Fixed
