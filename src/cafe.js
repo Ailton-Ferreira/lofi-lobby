@@ -510,6 +510,7 @@ export function createCafe() {
   const screenMat = keep(new THREE.MeshBasicMaterial({ map: screenTex }));
   const logoMat = keep(new THREE.MeshBasicMaterial({ color: "#bfe3ff" }));
   const laptops = [];
+  const chairBacks = []; // by seat id
   for (let id = 0; id < SEAT_COUNT; id++) {
     const s = seatInfo(id);
     const fz = s.face === "down" ? 1 : -1;
@@ -518,7 +519,7 @@ export function createCafe() {
     chair.position.set(s.x, 0, s.z);
     box(chair, 1.3, 0.16, 1.2, PAL.woodLight, 0, 1.34, 0);
     for (const [lx, lz] of [[-0.5, -0.45], [0.5, -0.45], [-0.5, 0.45], [0.5, 0.45]]) box(chair, 0.14, 1.34, 0.14, PAL.wood, lx, 0, lz, { shadow: false });
-    box(chair, 1.3, 1.4, 0.14, PAL.wood, 0, 1.5, -fz * 0.6);
+    chairBacks.push(box(chair, 1.3, 1.4, 0.14, PAL.wood, 0, 1.5, -fz * 0.6));
     group.add(chair);
     // the laptop, closed away until someone sits here
     const lap = buildLaptop(kit, screenMat, logoMat);
@@ -579,6 +580,9 @@ export function createCafe() {
       // each laptop opens when its seat is taken, and closes and goes away when it is free
       laptops.forEach((lap, id) => {
         const want = taken(id) ? 1 : 0;
+        // the sitter covers the chair's back; but a trainer is drawn at the depth of the feet, and with the
+        // table so close in front the top of the back came through the face, as a bar over the eyes
+        chairBacks[id].visible = !want;
         const o = (lap.userData.open += (want - lap.userData.open) * 0.18);
         lap.visible = o > 0.02;
         lap.children[2].rotation.x = -0.28 + (1 - o) * 1.85; // the lid: shut flat on the keys when closed
