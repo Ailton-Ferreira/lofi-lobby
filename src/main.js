@@ -4,6 +4,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { needsCutout } from "./atlas-cutout.js";
 import { connectRadioToServer, receiveCommand } from "./radio.js";
 import { setupSocial } from "./social.js";
+import { createReactions } from "./reactions.js";
 import { createRps } from "./rps.js";
 import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, scaledCount } from "./quality.js";
 import { createQualityPanel } from "./quality-ui.js";
@@ -4573,7 +4574,9 @@ function connect() {
     }
     else if (m.t === "typing") showTyping(m.id);
     else if (m.t === "typing-stop") hideTyping(m.id);
-    else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n, { at: m.at, scope: m.scope });
+    else if (m.t === "chat") receiveChat(m.id, m.name, m.text, m.admin, m.color, m.prs, m.n, { at: m.at, scope: m.scope, mid: m.mid, reactions: m.reactions, mine: m.mine });
+    else if (m.t === "react") chatReactions.update(m.mid, m.reactions, m.mine);
+    else if (m.t === "react-mine") chatReactions.setMineMap(m.mine);
     else if (social.onMessage(m)) {} // accounts, profiles, friends and private chat (src/social.js)
     else if (rps.onMessage(m)) {} // rock, paper, scissors with someone nearby (src/rps.js)
     else if (m.t === "acct") {
@@ -4582,10 +4585,11 @@ function connect() {
     }
     else if (m.t === "history") {
       // what was said before we arrived, one list per scope (also on reconnect, so start clean)
+      if (m.scope === "global") chatReactions.clear();
       const list = chatList(m.scope);
       list.replaceChildren();
       unseenBelow.set(list, 0);
-      m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs, c.n, { at: c.at, scope: m.scope, old: true }));
+      m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs, c.n, { at: c.at, scope: m.scope, old: true, mid: c.mid, reactions: c.reactions, mine: c.mine }));
       list.scrollTop = list.scrollHeight;
       drawNewMsgs();
     }
@@ -4864,6 +4868,14 @@ elNewMsgs.addEventListener("click", () => {
 });
 const chatTime = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const elInput = document.querySelector("#msg");
+const chatReactions = createReactions({
+  msgsEl: elMsgs,
+  send: (mid, emoji) => {
+    if (!MULTIPLAYER || ws?.readyState !== 1) return false;
+    ws.send(JSON.stringify({ t: "react", mid, emoji }));
+    return true;
+  },
+});
 const bubbles = new Map(); // owner (mesh) -> { el, until }
 const typingIndicators = new Map(); // player id -> { el, owner, until }
 const TYPING_IDLE_MS = 3000;
@@ -4934,7 +4946,7 @@ function showPrs(el, prs) {
   el.append(ball, prsText(prs));
 }
 // a line in the global or local chat (system lines go to the room tab last open); old: from the history
-function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date.now(), scope = social.roomScope(), old = false } = {}) {
+function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date.now(), scope = social.roomScope(), old = false, mid = "", reactions = null, mine = null } = {}) {
   const list = chatList(scope);
   const d = document.createElement("div");
   d.className = admin ? "m admin" : "m";
@@ -4964,6 +4976,7 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date
   const head = Object.assign(document.createElement("div"), { className: "head" });
   head.append(s, when);
   d.append(head, t);
+  if (mid && name !== "system") chatReactions.attach(d, mid, reactions, mine);
   // follow new messages only if already at the bottom (don't yank someone reading old ones)
   const atBottom = nearBottom(list);
   list.append(d);
@@ -5390,7 +5403,7 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
   const scope = social.roomScope(); // the global chat or this scene's
   if (MULTIPLAYER && ws?.readyState === 1)
     ws.send(JSON.stringify({ t: "chat", text, scope }));
-  else receiveChat("me", NAME, text, false, COLOR, 0, -1, { scope }); // offline: show only to me
+  else receiveChat("me", NAME, text, false, COLOR, 0, -1, { scope, mid: Math.random().toString(16).slice(2, 10).padEnd(8, "0") }); // offline: show only to me
 });
 const elChat = document.querySelector("#chat");
 const chatVisBtn = document.querySelector("#chat-vis");

@@ -3,7 +3,7 @@
 // Protocol (JSON):
 //   client -> server: { t: "hello", name, gender, color, cap, x, z, dir, key } | { t: "pos", x, z, dir, step, run }
 //                     { t: "chat", text, scope } (scope "local": only this scene; anything else: every scene)
-//                     | { t: "name", name } | { t: "gender", gender, cap }
+//                     | { t: "react", mid, emoji } | { t: "name", name } | { t: "gender", gender, cap }
 //                     { t: "color", color }   (name colour: one of NAME_COLORS)
 //                     { t: "sit", seat, n }   (bench seat 0..15, carousel horse 16..23, Ferris wheel gondola 24..31, roller coaster 32..36 while it waits at the station, tic-tac-toe chairs 37..38, or -1 to stand; n numbers the request)
 //                     { t: "ttt", action: "move", cell, rev } | { t: "ttt", action: "rematch", rev }
@@ -27,7 +27,7 @@
 //                                                     token: only this connection knows it, for /api/leave) | { t: "state", players: [...] }
 //                     { t: "joined", player } | { t: "left", id } | { t: "pos", ... }
 //                     { t: "scenes", counts: { lobby, lago } }   (how many players each scene has, to everyone, on every join and leave)
-//                     { t: "chat", id, name, color, text, at, scope } (scope "global"|"local")
+//                     { t: "chat", mid, id, name, color, text, at, scope } (scope "global"|"local") | { t: "react", mid, reactions, mine? } | { t: "react-mine", mine }
 //                     { t: "name", id, name } | { t: "color", id, color }
 //                     { t: "gender", id, gender, cap } | { t: "radio", command } | { t: "error", msg }
 //                     { t: "stone", id, pts }   (that player skipped a stone; the clients animate it)
@@ -53,7 +53,7 @@
 //                                                 (accounts, friends and private chat: worker/social.js; players and chat also carry n)
 //                     { t: "contrib", id, prs }   (that player is a contributor with prs merged pull requests;
 //                                                  players and chat also carry prs)
-//                     { t: "history", scope, messages: [{ id, name, text, at }] } (on join: one per scope)
+//                     { t: "history", scope, messages: [{ mid, id, name, text, at, reactions?, mine? }] } (on join: one per scope)
 //                     { t: "notice", msg } | { t: "rename", name } (your name was refused)
 //                     { t: "who", id, tag, names, sameTag } (admin only)
 //                     { t: "kicked", msg } (the server closes you; don't reconnect)
@@ -172,7 +172,7 @@ const NOTE_ID = /^note:\d{15}-[a-z0-9]{6}$/;
 const AFTER_EVERY_NOTE = "note:999999999999999-zzzzzz"; // a cursor above every note id
 const topKey = (likes, id) => `top:${String(likes).padStart(6, "0")}:${id}`;
 // rate buckets: capacity, refill per second
-const RATES = { pos: [30, 20], chat: [8, 1], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
+const RATES = { pos: [30, 20], chat: [8, 1], react: [20, 4], emote: [5, 1.5], sit: [20, 6], ttt: [15, 4], like: [30, 0.5], reply: [6, 0.2], wallSearch: [20, 1], github: [4, 1 / 30], social: [20, 2], typing: [2, 0.4], "typing-stop": [10, 2], auth: [5, 0.1], other: [10, 1] };
 // accounts, profiles, friends and private chat (worker/social.js); a private message spends the chat budget
 const SOCIAL = ["profile", "friend", "friends", "bio", "links", "profile-like", "dm-open", "dm-read", "chat-invite", "chat-accept"];
 // contributors: a player proves their GitHub login (OAuth device flow, GITHUB_CLIENT_ID) and the room counts
@@ -216,6 +216,7 @@ import { TTT_SEAT_X, TTT_SEAT_O, isTttSeat, createGame, syncSeats, applyMove, re
 import { GLOBAL, HOME, ROOMS, historyKey, roomOfPath } from "./rooms.js";
 import { emoteIndex } from "../src/emote-list.js";
 import { MAX_REPLIES, NOTE_LINES, NOTE_MAX, REPLY_LINES, REPLY_MAX, cleanAuthorQuery, cleanLines, pageNewNotes, pageTopNotes, renamedNotes, shownEntry, wallName } from "./notes.js";
+import { isMessageId, isReactionEmoji, publicMessage, reactionActor, reactionMine, toggleReaction } from "./reactions.js";
 import { installSocial } from "./social.js";
 import { installRps } from "./rps.js";
 import { Accounts, primaryEmail } from "./accounts.js";
@@ -784,8 +785,9 @@ export class Room {
         }
       }
     }
+    const actor = reactionActor({ id });
     for (const [scope, key] of [["global", GLOBAL], ["local", room]]) {
-      const messages = await this.history(key);
+      const messages = (await this.history(key)).map((msg) => publicMessage(msg, actor));
       server.send(JSON.stringify({ t: "history", scope, messages }));
     }
     server.send(JSON.stringify({ t: "state", players: this.players(room).filter((p) => p.id !== id) }));
@@ -890,7 +892,7 @@ export class Room {
     const say = (msg, except) => this.broadcast(msg, except, room);
     if (room !== HOME && TOWN_ONLY.includes(m.t)) return;
     let type = "other";
-    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "emote" || m.t === "typing" || m.t === "typing-stop") type = m.t;
+    if (m.t === "pos" || m.t === "sit" || m.t === "ttt" || m.t === "chat" || m.t === "react" || m.t === "emote" || m.t === "typing" || m.t === "typing-stop") type = m.t;
     else if (m.t === "dm") type = "chat";
     else if (m.t === "github-start") type = "github";
     else if (SOCIAL.includes(m.t)) type = "social";
@@ -1154,12 +1156,44 @@ export class Room {
       // the global chat reaches every scene (the main one: there are few people, and they shouldn't be
       // split by where they stand); the local one, this scene only
       const local = m.scope === "local";
-      const msg = { id: p.id, name: p.name, text, at: now, ...(p.color && { color: p.color }), ...(p.admin && { admin: true }), ...(p.prs > 0 && { prs: p.prs }), ...(p.acct != null && { n: p.acct }) };
+      const mid = crypto.randomUUID().slice(0, 8);
+      const msg = { mid, id: p.id, name: p.name, text, at: now, ...(p.color && { color: p.color }), ...(p.admin && { admin: true }), ...(p.prs > 0 && { prs: p.prs }), ...(p.acct != null && { n: p.acct }) };
       const scope = local ? "local" : "global";
       this.broadcast({ t: "chat", scope, ...msg }, null, local ? room : undefined);
       this.stat("chat", p);
       const key = local ? room : GLOBAL;
       await this.saveHistory([...(await this.history(key)), msg], key);
+    } else if (m.t === "react") {
+      if (!isMessageId(m.mid) || !isReactionEmoji(m.emoji)) return;
+      const now = Date.now();
+      const s = this.spamOf(p.ip, now);
+      if (s.mutedUntil > now) return this.tellMuted(ws, s.mutedUntil);
+      const actor = reactionActor(p);
+      if (!actor) return;
+      let targetKey = room;
+      let list = await this.history(room);
+      let idx = list.findIndex((c) => c.mid === m.mid);
+      if (idx < 0) {
+        targetKey = GLOBAL;
+        list = await this.history(GLOBAL);
+        idx = list.findIndex((c) => c.mid === m.mid);
+      }
+      if (idx < 0) return;
+      const res = toggleReaction(list[idx], m.emoji, actor);
+      if (!res.changed) return;
+      list[idx] = res.msg;
+      await this.saveHistory(list, targetKey);
+      const reactions = res.reactions || {};
+      const mine = res.mine || [];
+      const pub = JSON.stringify({ t: "react", mid: m.mid, reactions });
+      const own = JSON.stringify({ t: "react", mid: m.mid, reactions, mine });
+      const dead = [];
+      for (const w of this.openSockets()) {
+        const q = w.deserializeAttachment();
+        if (!q || (targetKey !== GLOBAL && roomOf(q) !== room)) continue;
+        try { w.send(reactionActor(q) === actor ? own : pub); } catch { dead.push(w); }
+      }
+      for (const w of dead) this.leave(w, 1000, "send failed");
     }
   }
 
@@ -1273,8 +1307,30 @@ export class Room {
       this.broadcast({ t: "acct", id: p.id, n: now }, null, roomOf(p));
       if (was >= 0) await this.presence(was, false);
     }
-    if (account) await this.accountAttached(ws, account, now !== was);
-    else if (was >= 0) ws.send(JSON.stringify({ t: "account", n: -1 }));
+    if (account) {
+      await this.accountAttached(ws, account, now !== was);
+      const cur = ws.deserializeAttachment();
+      if (!cur || cur.left || cur.acct !== account.n) return p.prs;
+      const actor = reactionActor(cur);
+      const mine = {};
+      for (const msg of await this.history(roomOf(cur))) {
+        const own = reactionMine(msg.rx, actor);
+        if (msg.mid && own) mine[msg.mid] = own;
+      }
+      if (now !== was || Object.keys(mine).length) try { ws.send(JSON.stringify({ t: "react-mine", mine })); } catch {}
+    } else if (was >= 0) {
+      ws.send(JSON.stringify({ t: "account", n: -1 }));
+      const cur = ws.deserializeAttachment();
+      if (cur && !cur.left) {
+        const actor = reactionActor(cur);
+        const mine = {};
+        for (const msg of await this.history(roomOf(cur))) {
+          const own = reactionMine(msg.rx, actor);
+          if (msg.mid && own) mine[msg.mid] = own;
+        }
+        try { ws.send(JSON.stringify({ t: "react-mine", mine })); } catch {}
+      }
+    }
     return p.prs;
   }
   // { login: merged pull requests }, from storage; read again from GitHub in the background when it gets old
