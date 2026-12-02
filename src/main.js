@@ -38,6 +38,7 @@ import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWh
 import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
 import { createSnow, createHouseLights, createChristmasTree, createLampRibbons, createPierLights } from "./christmas.js";
 import { TOWN } from "./town-assets.js";
+import { isTap, lineClear, smoothPath, gridPath, nearestFree } from "./click-walk.js";
 
 // ---- Asset config (change here to use other files) ----
 // Character sprite sheet: a 4x4 block of frames in the top-left corner.
@@ -3716,6 +3717,128 @@ function savePosition(now) {
 }
 const SPEED = 9;
 
+// ---- Click (or tap) to walk ----
+// A click on the ground (a tap on a phone) walks you there, round what is in the way: the town has
+// the cats' nav grid, the other scenes a small grid search. A move key, the stick, sitting down or
+// getting stuck ends it. The walk is the same walking as the keys: same speed, same collisions,
+// the same `pos` messages, so the other players see nothing new.
+let clickWalk = null; // { scene, pts: [{ x, z }], i, best, since }
+const clickRay = new THREE.Raycaster();
+const _clickNdc = new THREE.Vector2();
+const _clickPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _clickPoint = new THREE.Vector3();
+const walkMarker = new THREE.Group();
+{
+  const mat = (opacity) => new THREE.MeshBasicMaterial({ color: "#fff3c4", transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 32), mat(0.9));
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.18, 16), mat(0.9));
+  ring.rotation.x = dot.rotation.x = -Math.PI / 2;
+  walkMarker.add(ring, dot);
+  walkMarker.renderOrder = 3;
+  walkMarker.visible = false;
+  walkMarker.userData.ring = ring;
+  scene.add(walkMarker);
+}
+function stopClickWalk() {
+  clickWalk = null;
+  walkMarker.visible = false;
+}
+// walkable from a to b in a straight line, climbing like the trainer does (one step at a time)
+function walkLineClear(a, b) {
+  let y = a.y ?? topHeight(a.x, a.z);
+  return lineClear(a, b, (x, z) => {
+    if (!isFree(x, z, y)) return false;
+    y = topHeight(x, z);
+    return true;
+  });
+}
+// the points to walk through to reach `goal`, or null when there is no way there
+function planClickWalk(goal) {
+  const start = { x: pos.x, z: pos.z, y: pos.y };
+  const freeAt = (x, z) => isFree(x, z, groundHeight(x, z));
+  if (sceneId === HOME && catNav.nodes.length) {
+    const nodes = catNav.nodes;
+    // clicked on a roof, the pond or a lamp: the walkable spot nearest to it
+    if (!freeAt(goal.x, goal.z)) goal = nearestFree(goal.x, goal.z, freeAt, 3) || { ...nodes[nearestCatNode(goal.x, goal.z)] };
+    if (walkLineClear(start, goal)) return [goal];
+    // onto the grid at the nearest node you reach in a straight line, off it at the one nearest the goal
+    const near = nodes
+      .map((n, i) => [i, Math.hypot(n.x - pos.x, n.z - pos.z)])
+      .sort((a, b) => a[1] - b[1])
+      .slice(0, 8);
+    const from = (near.find(([i]) => walkLineClear(start, nodes[i])) || near[0])[0];
+    const path = findCatPath(from, nearestCatNode(goal.x, goal.z)).map((n) => ({ x: n.x, z: n.z }));
+    const last = path[path.length - 1];
+    if (!walkLineClear(last, goal)) goal = last; // the goal can't be reached from the grid: stop at its edge
+    return smoothPath([start, ...path, goal], walkLineClear).slice(1);
+  }
+  // the other scenes are flat: a grid search with their own obstacles (no raycasts, so it is cheap)
+  const free = (x, z) => isFree(x, z, 0);
+  goal = nearestFree(goal.x, goal.z, free, 4);
+  if (!goal) return null;
+  if (walkLineClear(start, goal)) return [goal];
+  const path = gridPath(start, goal, free, { step: 1, maxNodes: 8000 });
+  return path && smoothPath([start, ...path, goal], walkLineClear).slice(1);
+}
+// a click at (clientX, clientY): where on the ground, unless it was on another player
+function clickWalkTo(clientX, clientY) {
+  if (gamePaused || travelling || wall.isOpen() || strappedIn()) return;
+  const r = canvasEl.getBoundingClientRect();
+  _clickNdc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  clickRay.setFromCamera(_clickNdc, camera);
+  // a player is clicked by their name tag; their trainer is not ground to walk to
+  const bodies = [...others.values()].filter((o) => o.mesh.visible).map((o) => o.mesh);
+  if (clickRay.intersectObjects([...bodies, sprite], false).length) return;
+  const hit = townMeshes.length ? clickRay.intersectObjects(townMeshes, false)[0] : null;
+  if (hit) _clickPoint.copy(hit.point);
+  else if (!clickRay.ray.intersectPlane((_clickPlane.constant = -pos.y, _clickPlane), _clickPoint)) return;
+  if (mySeat >= 0) standUp(true, [_clickPoint.x - pos.x, _clickPoint.z - pos.z]); // off the bench that way
+  if (mySeat >= 0) return; // still on (a ride that hasn't stopped)
+  const pts = planClickWalk({ x: _clickPoint.x, z: _clickPoint.z });
+  if (!pts?.length) return stopClickWalk();
+  clickWalk = { scene: sceneId, pts, i: 0, best: Infinity, since: performance.now() };
+  const end = pts[pts.length - 1];
+  walkMarker.position.set(end.x, topHeight(end.x, end.z) + 0.08, end.z);
+  walkMarker.visible = true;
+  walkMarker.userData.born = performance.now();
+}
+// this frame's way to go, as [dx, dz, distance left to the next point], or null when not walking to a click
+function clickWalkStep(now) {
+  const w = clickWalk;
+  if (!w) return null;
+  if (w.scene !== sceneId || mySeat >= 0 || travelling) return void stopClickWalk();
+  let p = w.pts[w.i];
+  let d = Math.hypot(p.x - pos.x, p.z - pos.z);
+  // round the corners (no stop at each one), stop right on the last point
+  while (d < (w.i === w.pts.length - 1 ? 0.12 : 0.6)) {
+    if (++w.i >= w.pts.length) return void stopClickWalk();
+    p = w.pts[w.i];
+    d = Math.hypot(p.x - pos.x, p.z - pos.z);
+    w.best = Infinity;
+  }
+  // something in the way (the capybara, a player on a bench's edge): give up after a moment
+  if (d < w.best - 0.05) (w.best = d), (w.since = now);
+  else if (now - w.since > 700) return void stopClickWalk();
+  return [p.x - pos.x, p.z - pos.z, d];
+}
+let pressDown = null; // { id, x, y, t } of the press that may become a click
+canvasEl.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  // a second finger is a pinch: neither finger is a tap
+  pressDown = pinchTouches.size > 1 ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+});
+canvasEl.addEventListener("pointerup", (e) => {
+  const down = pressDown;
+  pressDown = null;
+  if (down?.id === e.pointerId && isTap(down, { x: e.clientX, y: e.clientY, t: performance.now() })) clickWalkTo(e.clientX, e.clientY);
+});
+canvasEl.addEventListener("pointercancel", () => (pressDown = null));
+const MOVE_KEY = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"]);
+addEventListener("keydown", (e) => {
+  if (!inTextField() && MOVE_KEY.has(e.key.toLowerCase())) stopClickWalk();
+});
+addEventListener("game:pause", (e) => e.detail && stopClickWalk());
+
 // ---- Sitting ----
 let mySeat = -1;
 
@@ -3924,6 +4047,7 @@ function setGround(on) {
   const now = performance.now();
   if (on && (gamePaused || mySeat >= 0 || now - lastGround < 350)) return; // stays under the server's rate limit
   if (on === onGround) return;
+  if (on) stopClickWalk(); // sitting down ends a walk to a clicked spot
   lastGround = now;
   onGround = on;
   groundBtn.classList.toggle("on", on);
@@ -6557,6 +6681,7 @@ function loop() {
     dz = 0;
   if (movementBlocked()) {
     clearMovement();
+    stopClickWalk();
   } else {
     if (keys.arrowup || keys.w) {
       dz -= 1;
@@ -6581,9 +6706,16 @@ function loop() {
       dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "right" : "left") : dz > 0 ? "down" : "up";
     }
   }
+  if (dx || dz) stopClickWalk(); // the keys or the stick take over from a click
+  let clickLeft = Infinity; // how far the click's next point is: the last step stops right on it
+  const toClick = clickWalkStep(now);
+  if (toClick) {
+    [dx, dz, clickLeft] = toClick;
+    dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "right" : "left") : dz > 0 ? "down" : "up";
+  }
   const run = keys.shift || stick.mag > 0.9;
   leaveFinishedRide();
-  if (strappedIn()) (dx = 0), (dz = 0); // the move keys do nothing while the sleigh is out
+  if (strappedIn()) (dx = 0), (dz = 0), stopClickWalk(); // the move keys do nothing while the sleigh is out
   if (mySeat >= 0 && (dx || dz)) standUp(true, [dx, dz]); // any move key gets you up, off that way
   const riding = isRideSeat(mySeat);
   if (riding) {
@@ -6597,10 +6729,11 @@ function loop() {
   if (walking) {
     const n = Math.hypot(dx, dz);
     const speed = SPEED * (run ? 1.5 : 1);
+    const stepLen = Math.min(speed * dt, clickLeft);
     // move axis by axis to slide along walls
-    const nx = pos.x + (dx / n) * speed * dt;
+    const nx = pos.x + (dx / n) * stepLen;
     if (isFree(nx, pos.z, pos.y)) pos.x = nx;
-    const nz = pos.z + (dz / n) * speed * dt;
+    const nz = pos.z + (dz / n) * stepLen;
     if (isFree(pos.x, nz, pos.y)) pos.z = nz;
     tAnim += dt * 8 * (speed / SPEED);
   } else tAnim = 0;
@@ -6650,6 +6783,11 @@ function loop() {
   // facing the camera, tilted only halfway (the shadow looks like a standing body)
   sprite.rotation.set(camera.rotation.x * 0.5, 0, 0);
   showHeld(myHeld, sprite, CHARACTER.cfg, myHold, heldDir(myHold, seat, !walking, dir, grounded), grounded);
+  if (walkMarker.visible) {
+    // the clicked spot: the ring shrinks in, then breathes
+    const age = (now - walkMarker.userData.born) / 1000;
+    walkMarker.userData.ring.scale.setScalar(age < 0.18 ? 1.8 - age * 4.4 : 1 + 0.08 * Math.sin(age * 6));
+  }
 
   carousel.update(roomNow(), dayAmount);
   wheel.update(roomNow(), dayAmount);
