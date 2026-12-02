@@ -1,4 +1,4 @@
-// Half see-through circle around your trainer on what stands in front (ADR 021).
+// Half see-through circle around your trainer on what stands in front (ADR 027).
 import * as THREE from "three";
 
 const RADIUS = 2.6; // world units

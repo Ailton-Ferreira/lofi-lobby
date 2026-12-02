@@ -1,4 +1,4 @@
-# ADR 024: The town's mail: private letters between accounts, kept in D1
+# ADR 029: The town's mail: private letters between accounts, kept in D1
 
 |              |                 |
 | ------------ | --------------- |

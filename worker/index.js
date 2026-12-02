@@ -1352,7 +1352,7 @@ export class Room {
       if (!cur || cur.left || cur.acct !== account.n) return p.prs;
       const actor = reactionActor(cur);
       const mine = {};
-      for (const msg of await this.history(roomOf(cur))) {
+      for (const msg of [...(await this.history(roomOf(cur))), ...(await this.history(GLOBAL))]) {
         const own = reactionMine(msg.rx, actor);
         if (msg.mid && own) mine[msg.mid] = own;
       }
@@ -1363,7 +1363,7 @@ export class Room {
       if (cur && !cur.left) {
         const actor = reactionActor(cur);
         const mine = {};
-        for (const msg of await this.history(roomOf(cur))) {
+        for (const msg of [...(await this.history(roomOf(cur))), ...(await this.history(GLOBAL))]) {
           const own = reactionMine(msg.rx, actor);
           if (msg.mid && own) mine[msg.mid] = own;
         }

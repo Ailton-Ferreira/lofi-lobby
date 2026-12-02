@@ -355,7 +355,7 @@ export function createLake(kit) {
     (m, i, r) => place(m, i, r.x, r.y + 0.2, r.z, r.x, r.s));
 
   // ---- seats: the town's benches, picnic tables and the swing, all on the town's bench size ----
-  // their own materials, left whole by the see-through circle like the town's benches (ADR 021)
+  // their own materials, left whole by the see-through circle like the town's benches (ADR 027)
   const seatMat = keep(atlasMat.clone());
   const ropeMat = keep(headMat.clone());
   seatMat.userData.noSeeThrough = ropeMat.userData.noSeeThrough = true;

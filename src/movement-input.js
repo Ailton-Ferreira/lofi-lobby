@@ -57,8 +57,11 @@ export function createMovementInput() {
     const code = typeof e?.code === "string" ? e.code : "";
     const k = MOVE_KEY_SET.has(byKey) ? byKey : INVARIANT_CODE_TO_KEY[code] || "";
     if (!k) return;
+    const before = code ? activeCodes.get(code) : undefined;
     keys[k] = true;
     if (code) activeCodes.set(code, k);
+    // the same physical key now says another one (a layout or dead key mid-hold): let go of the first
+    if (before && before !== k && !hasOtherCodeFor(before)) keys[before] = false;
   }
 
   function onKeyUp(e) {

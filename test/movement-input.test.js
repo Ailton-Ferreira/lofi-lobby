@@ -69,3 +69,13 @@ test("blocked state (typing/paused/overlay) ignores keydown, while keyup and cle
   input.clearKeys();
   for (const k of MOVE_KEYS) assert.equal(input.keys[k], false, `${k} cleared`);
 });
+
+test("a held key whose value changes mid-hold lets go of the first one", () => {
+  const input = createMovementInput();
+  input.onKeyDown({ key: "w", code: "KeyW" });
+  input.onKeyDown({ key: "a", code: "KeyW" }); // the layout changed, and the key repeats
+  assert.equal(input.keys.w, false);
+  assert.equal(input.keys.a, true);
+  input.onKeyUp({ key: "a", code: "KeyW" });
+  for (const k of MOVE_KEYS) assert.equal(input.keys[k], false, k);
+});

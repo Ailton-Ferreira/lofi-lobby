@@ -1,4 +1,4 @@
-// The town's mail: letters between accounts, kept in D1 (ADR 024). Methods of the Room (installMail).
+// The town's mail: letters between accounts, kept in D1 (ADR 029). Methods of the Room (installMail).
 //
 // Who a letter is for is an account number, and who is asking is the account of the connection, which
 // the room set from the login session (never from anything the browser says). So a trainer renamed to

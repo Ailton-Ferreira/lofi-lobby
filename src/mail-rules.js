@@ -2,7 +2,7 @@
 //
 // A letter goes from one account to another, by account number, never by name: a trainer who renames
 // themselves to someone else's name is still their own account, and the room only hands a letter to
-// the account it is addressed to (see worker/mail.js and ADR 024).
+// the account it is addressed to (see worker/mail.js and ADR 029).
 
 export const LETTER_MAX = 800; // characters
 export const LETTER_LINES = 24;

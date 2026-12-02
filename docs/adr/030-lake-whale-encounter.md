@@ -1,4 +1,4 @@
-# ADR 025: Server-owned lake whale encounter
+# ADR 030: Server-owned lake whale encounter
 
 | | |
 |---|---|

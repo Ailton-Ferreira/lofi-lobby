@@ -1,6 +1,6 @@
 // The town's mail: press E at a mailbox in front of a house to open your own box (everyone sees their own,
 // whichever mailbox they use). Letters go from account to account and wait in the box until they are read,
-// and after (ADR 024). The room keeps them (worker/mail.js); the rules are in src/mail-rules.js.
+// and after (ADR 029). The room keeps them (worker/mail.js); the rules are in src/mail-rules.js.
 //
 // Three pages: "inbox" (envelopes, new ones sealed), "sent" and "write" (to someone online, a friend or
 // anyone found by name or #number, on one of the PAPERS). Sending folds the letter into an envelope that

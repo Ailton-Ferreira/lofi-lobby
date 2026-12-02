@@ -14,7 +14,7 @@ export const QUALITY_PRESETS = Object.freeze({
     ambient: true, // fireflies, candle flicker, water motion, waterfalls and owl flight
     renderScale: 1, // canvas pixels per CSS pixel
     fpsCap: "off", // "off" | "mobile" (30 fps on touch devices) | "30"
-    seeThrough: true, // the half see-through circle around you (ADR 021)
+    seeThrough: true, // the half see-through circle around you (ADR 027)
   }),
   low: Object.freeze({
     shadows: false,

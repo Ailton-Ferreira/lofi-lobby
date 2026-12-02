@@ -36,12 +36,12 @@ export function createReactions({ msgsEl, send }) {
     }
   }
 
-  function keepBottom(wasAtBottom) {
-    if (wasAtBottom) msgsEl.scrollTop = msgsEl.scrollHeight;
+  function keepBottom(wasAtBottom, list = msgsEl) {
+    if (wasAtBottom) list.scrollTop = list.scrollHeight;
   }
 
-  function isAtBottom() {
-    return msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 48;
+  function isAtBottom(list = msgsEl) {
+    return list.scrollHeight - list.scrollTop - list.clientHeight < 48;
   }
 
   function toggle(mid, key) {
@@ -64,7 +64,8 @@ export function createReactions({ msgsEl, send }) {
   }
 
   function render(entry, counts, mine) {
-    const atBottom = isAtBottom();
+    const list = entry.el.parentElement || msgsEl; // the global or the local chat
+    const atBottom = isAtBottom(list);
     if (counts !== undefined) {
       entry.counts = {};
       if (counts && typeof counts === "object") {
@@ -109,7 +110,7 @@ export function createReactions({ msgsEl, send }) {
       });
       entry.bar.append(pill);
     }
-    keepBottom(atBottom);
+    keepBottom(atBottom, list);
   }
 
   function attach(el, mid, reactions, mine) {

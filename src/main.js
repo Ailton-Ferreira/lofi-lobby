@@ -3904,6 +3904,7 @@ const endPinch = (e) => {
 };
 canvasEl.addEventListener("pointerup", endPinch);
 canvasEl.addEventListener("pointercancel", endPinch);
+canvasEl.addEventListener("lostpointercapture", endPinch); // let go while the finger lifts elsewhere (the chat)
 const pos = new THREE.Vector3(0, 0, 0);
 // sitting or standing moves you at once; the sprite and camera glide over from where you were
 const slide = { x: 0, z: 0 };
