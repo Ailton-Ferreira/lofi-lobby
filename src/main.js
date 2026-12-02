@@ -9,6 +9,7 @@ import { effectiveFps, loadQuality, nextFrameDue, qualityPreset, saveQuality, sc
 import { createQualityPanel } from "./quality-ui.js";
 import { createBoard, setupWall } from "./board.js";
 import { NEWS_NEAR, createNewsstand, setupNews } from "./news.js";
+import { TELESCOPE_NEAR, createTelescope, setupTelescope } from "./telescope.js";
 import { createFairSign } from "./fair-sign.js";
 import { createStones } from "./stones.js";
 import { createEmotes, createEmotePicker } from "./emotes.js";
@@ -444,6 +445,13 @@ function prepareTown(fbx) {
     solidBoxes.push(new THREE.Box3(
       new THREE.Vector3(NEWSSTAND_AT[0] - 2.15, 0, NEWSSTAND_AT[1] - 0.65),
       new THREE.Vector3(NEWSSTAND_AT[0] + 2.15, 7, NEWSSTAND_AT[1] + 0.9),
+    ));
+    telescopeProp.root.position.y = groundHeight(TELESCOPE_AT[0], TELESCOPE_AT[1]);
+    telescopeProp.root.updateMatrixWorld(true);
+    telescopeProp.marker.updateMatrixWorld(true);
+    solidBoxes.push(new THREE.Box3(
+      new THREE.Vector3(TELESCOPE_AT[0] - 1.25, 0, TELESCOPE_AT[1] - 1.25),
+      new THREE.Vector3(TELESCOPE_AT[0] + 1.55, 4.5, TELESCOPE_AT[1] + 1.25),
     ));
     placeLampPairs();
     applyLook(currentLook); // the pond pair's softer light
@@ -1153,6 +1161,10 @@ const NEWSSTAND_AT = [16, 26.8];
 const fairSign = createFairSign(lobbyRoot); // the fair's sign, at the side of the way in
 const newsstand = createNewsstand(lobbyRoot);
 newsstand.root.position.set(NEWSSTAND_AT[0], 0, NEWSSTAND_AT[1]);
+// the stargazing telescope (src/telescope.js): on the north-west grassy shore of the pond
+const TELESCOPE_AT = [-14.8, 22.8];
+const telescopeProp = createTelescope(lobbyRoot);
+telescopeProp.root.position.set(TELESCOPE_AT[0], 0, TELESCOPE_AT[1]);
 
 // ---- Benches ----
 // Built in code (no new art), two seats each, facing the road. A seat is numbered
@@ -1473,6 +1485,8 @@ const targetLook = makeLook(NIGHT_SPEC);
 const lampLights = lampPosts.flatMap((p) => p.children.filter((c) => c.isPointLight));
 newsstand.light.userData.dim = 0.55; // the newsstand's lantern: lit and dimmed with the lamps, no shadow
 lampLights.push(newsstand.light);
+telescopeProp.light.userData.dim = 0.45; // stargazer's crate lantern beside the telescope
+lampLights.push(telescopeProp.light);
 const lampGlows = lampPosts.flatMap((p) => p.children.filter((c) => c.isSprite));
 
 // ---- Lamp shadows on demand ----
@@ -3594,7 +3608,7 @@ canvasEl.addEventListener("pointercancel", releaseStick);
 canvasEl.addEventListener("wheel", (e) => zoomBy(Math.exp(THREE.MathUtils.clamp(e.deltaY, -200, 200) * 0.0015)), { passive: true });
 addEventListener("keydown", (e) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
-  if (typing || e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl and + is the browser's own zoom
+  if (typing || telescope.isOpen() || e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl and + is the browser's own zoom
   if (e.key === "+" || e.key === "=") zoomBy(1 / 1.15);
   if (e.key === "-" || e.key === "_") zoomBy(1.15);
   if (e.key === "0" && !e.repeat) setZoom(1); // back to the usual distance (PR #78)
@@ -4052,7 +4066,7 @@ const toggleSit = () => {
   if (id >= 0) sit(id);
 };
 addEventListener("keydown", (e) => {
-  if (wall.isOpen()) return;
+  if (wall.isOpen() || telescope.isOpen()) return;
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
   const k = e.key.toLowerCase();
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && k === "q") cycleHold();
@@ -4586,7 +4600,7 @@ const ttt = createTicTacToe(lobbyRoot, {
   },
   getMyId: () => myId,
   getMySeat: () => mySeat,
-  isOverlayBlocked: () => gamePaused || wall.isOpen(),
+  isOverlayBlocked: () => gamePaused || wall.isOpen() || telescope.isOpen(),
 });
 const MULTIPLAYER = true;
 if (MULTIPLAYER) {
@@ -5343,6 +5357,31 @@ function updateNewsPrompt() {
   newsPrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
   newsPrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
 }
+// stargazing brass telescope by the pond: explore a pixel-art galaxy, constellations & secrets
+const telescope = setupTelescope({
+  getDayAmount: () => dayAmount,
+  onDiscoveredAny: (hasAny) => (telescopeProp.marker.visible = !hasAny),
+});
+const telescopePrompt = Object.assign(document.createElement("button"), { id: "telescope-prompt", type: "button" });
+telescopePrompt.innerHTML = MOBILE ? "tap to stargaze" : "<kbd>E</kbd> look through telescope";
+telescopePrompt.addEventListener("click", () => {
+  doE("telescope");
+  telescopePrompt.blur();
+});
+document.body.append(telescopePrompt);
+const nearTelescope = () =>
+  sceneId === HOME && Math.hypot(pos.x - telescopeProp.root.position.x, pos.z - telescopeProp.root.position.z - 0.6) < TELESCOPE_NEAR;
+function updateTelescopePrompt() {
+  const show = eNow === "telescope";
+  telescopePrompt.classList.toggle("on", show);
+  const m = telescopeProp.marker;
+  if (m.visible) (m.rotation.y = performance.now() / 800), (m.position.y = 4.95 + Math.sin(performance.now() / 500) * 0.16);
+  if (!show) return;
+  const s = telescopeProp.root.position;
+  _v.set(s.x, s.y + 4.8, s.z).project(camera);
+  telescopePrompt.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+  telescopePrompt.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+}
 // accounts, profiles, friends and private chat
 const social = setupSocial({
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
@@ -5775,7 +5814,7 @@ addEventListener("keydown", (e) => {
   if (e.key.toLowerCase() === "t") throwStone();
 });
 function updateStonePrompt() {
-  const show = nearPond() && mySeat < 0 && !wall.isOpen() && !bubbles.has(sprite);
+  const show = nearPond() && mySeat < 0 && !wall.isOpen() && !telescope.isOpen() && !bubbles.has(sprite);
   stonePrompt.classList.toggle("on", show);
   if (!show) return;
   _v.set(sprite.position.x, sprite.position.y + 6.2, sprite.position.z).project(camera);
@@ -5860,6 +5899,7 @@ function lakeKit() {
 }
 // draw and collide with that scene only
 function useWorld(id) {
+  if (id !== HOME) telescope.close();
   waterMeshes.clear();
   edgeMeshes.clear();
   solidBoxes.length = 0;
@@ -6079,12 +6119,13 @@ let eNow = null;
  * @returns {"fish" | "stand" | "wall" | "news" | "capy" | "cat" | "cast" | "sit" | null}
  */
 function eAction(seat = nearestFreeSeat()) {
-  if (gamePaused || wall.isOpen() || news.isOpen()) return null;
+  if (gamePaused || wall.isOpen() || news.isOpen() || telescope.isOpen()) return null;
   const p = fishing.phase();
   if (p === "focus" || p === "bite") return "fish";
   if (mySeat >= 0) return "stand";
   if (nearBoard()) return "wall";
   if (nearNewsstand()) return "news";
+  if (nearTelescope()) return "telescope";
   const animal = closestAnimal(isTttSeat(seat) ? seatDistance(seat) : Infinity);
   if (animal) return animal.kind;
   const spot = fishSpot();
@@ -6097,6 +6138,7 @@ function doE(action = eAction()) {
   else if (action === "cast") fishSpot() && fishing.choose(castHere);
   else if (action === "wall") wall.show();
   else if (action === "news") news.show();
+  else if (action === "telescope") telescope.show();
   else if (action === "capy") feedCapy();
   else if (action === "cat") feedCat(nearCat());
   else if (action === "lucario") interactLucario("pet");
@@ -6106,6 +6148,7 @@ addEventListener("keydown", (e) => {
   if (typing() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key.toLowerCase() !== "e") return;
   if (news.isOpen()) news.close(); // E opens the paper at the stand, and puts it down again
+  else if (telescope.isOpen()) telescope.close();
   else doE();
 });
 const fishBtn = document.querySelector("#fish");
@@ -6161,7 +6204,7 @@ function updateFishing() {
 // until they clear it.
 const PROMPT_GAP = 4;
 function stackPrompts() {
-  const shown = [sitPrompt, wallPrompt, newsPrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt].filter((el) =>
+  const shown = [sitPrompt, wallPrompt, newsPrompt, telescopePrompt, capyPrompt, catPrompt, stonePrompt, fishPrompt].filter((el) =>
     el === sitPrompt ? !el.hidden : el.classList.contains("on"),
   );
   if (!shown.length) return;
@@ -6268,7 +6311,7 @@ function loop() {
     // facing follows the stronger axis
     dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "right" : "left") : dz > 0 ? "down" : "up";
   }
-  if (gamePaused || wall.isOpen() || travelling) {
+  if (gamePaused || wall.isOpen() || telescope.isOpen() || travelling) {
     dx = 0;
     dz = 0;
   }
@@ -6359,6 +6402,7 @@ function loop() {
   updateCoasterSign();
   updateWallPrompt();
   updateNewsPrompt();
+  updateTelescopePrompt();
   updateStonePrompt();
   stackPrompts();
   requestAnimationFrame(loop);
