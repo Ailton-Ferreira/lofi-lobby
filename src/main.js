@@ -1635,7 +1635,7 @@ function applyLook(look) {
   waterMaterial.specular.copy(look.waterSpecular);
 }
 
-const TIME_MODES = ["night", "day", "auto"];
+const TIME_MODES = ["night", "day", "auto", "real"];
 const DEFAULT_CYCLE_MS = 10 * 60 * 1000;
 let cycleDurationMs = DEFAULT_CYCLE_MS;
 const lookBlendSec = () => Math.min(1, Math.max(0.25, (cycleDurationMs / 1000) * 0.05));
@@ -1653,6 +1653,10 @@ try {
 } catch {}
 let lookBlend = 1;
 const cyclePhase = () => (((Date.now() - cycleEpoch) / cycleDurationMs) % 1 + 1) % 1;
+const realPhase = () => {
+  const d = new Date();
+  return (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000) / 86400;
+};
 function setCycleDuration(ms) {
   const p = cyclePhase();
   cycleDurationMs = ms;
@@ -1664,6 +1668,7 @@ function setCycleDuration(ms) {
 function fillTargetLook() {
   if (timeMode === "night") copyLook(targetLook, NIGHT_LOOK);
   else if (timeMode === "day") copyLook(targetLook, DAY_LOOK);
+  else if (timeMode === "real") sampleCycle(realPhase(), targetLook);
   else sampleCycle(cyclePhase(), targetLook);
 }
 fillTargetLook();
@@ -1681,14 +1686,18 @@ const DAY_NIGHT_META = {
     icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   },
   auto: {
-    label: "make it night",
+    label: "real-time clock",
     icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  },
+  real: {
+    label: "make it night",
+    icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   },
 };
 function drawDayNight() {
   const { label, icon } = DAY_NIGHT_META[timeMode];
   dayNightBtn.innerHTML = icon;
-  dayNightBtn.classList.toggle("on", timeMode === "auto");
+  dayNightBtn.classList.toggle("on", timeMode === "auto" || timeMode === "real");
   dayNightBtn.setAttribute("aria-label", label);
 }
 function toggleDayNight() {
@@ -1703,7 +1712,7 @@ function toggleDayNight() {
   drawDayNight();
 }
 function updateTimeOfDay(dt) {
-  if (timeMode !== "auto" && lookBlend >= 1) return;
+  if (timeMode !== "auto" && timeMode !== "real" && lookBlend >= 1) return;
   fillTargetLook();
   if (lookBlend < 1) {
     lookBlend = Math.min(1, lookBlend + dt / lookBlendSec());
@@ -6266,7 +6275,7 @@ if (import.meta.env.DEV) {
       catRideUpdate,
       resolveRideTarget,
       getTimeMode: () => timeMode,
-      getCyclePhase: cyclePhase,
+      getCyclePhase: () => (timeMode === "real" ? realPhase() : cyclePhase()),
       getCycleDurationMs: () => cycleDurationMs,
       setCycleDuration,
       getLook: () => currentLook,
