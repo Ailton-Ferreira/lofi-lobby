@@ -118,6 +118,7 @@ src/
   golden-hour.js    how far into golden hour a moment of the day is, for the Lago's sunset (pure, tested)
   lake.js           the lake scene, built from the town's pieces
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
+  garland.js        where a string of lights' bulbs hang from post to post (pure, tested)
   columns.js        which meshes stand over a point, for the height and water rays (tested)
 test/               unit tests (npm test)
 public/assets/      Twinleaf FBX model, textures and male/female trainer sheets

@@ -14,6 +14,7 @@
   - **A campfire on the shore**, south of the pier: a ring of stones, crossed firewood and a flame that flickers, with a warm light at night. A thick log behind it seats two (**E**, like the benches), facing the camera over the fire with the water at their backs.
   - **Fish only the Lago has**: besides the lake trout, a **lake pike** (25+ minutes of focus) and a **glowfin** (at night). The pier is the best spot for all three.
   - **Golden hour**: while the day turns to night or back (automatic cycle), the Lago's sky, sun and water warm to orange. Not behind rain clouds, and the town's dusk stays as it was.
+- **Christmas at the Lago**: when Christmas is on (the season, or the switch in the gear menu), a string of twinkling coloured lights runs down both sides of the pier, post to post, and the lamp post by the landing gets the town's red ribbon. Brighter at night, made in code, nothing sent to the room.
 - **Admin: send a player to the spawn**: "to spawn" in the admin's menu on a player's name, beside kick and ban, for someone stuck or standing where they shouldn't.
 - **Lighter banners in the paper**: where the site has Cloudflare's image transformations on, a story's banner comes at the size shown, as WebP or AVIF, instead of the pull request's full screenshot.
 - **The Lobby Gazette**: a newsstand by the pond. Press **E** in front of it to read the paper (and **E** again to put it down): every merged pull request, newest first, the latest as the front-page story, each with a link to it, its banner (the first picture of the pull request's description) and its author's picture and name, which open their profile in the game (or their GitHub profile if they have no account yet). It fills itself from GitHub, a few minutes after a merge (at once with a GitHub webhook, see `GITHUB_WEBHOOK_SECRET` in `wrangler.toml`). A gold marker turns over the stand when there is something you haven't read ([ADR 022](docs/adr/022-news-board.md)).
@@ -128,6 +129,7 @@
 
 ### Fixed
 - **No more hitch when a fish jumps or a stone skips**: the rings and drops of a splash were thrown away with their shaders, and the next splash built them again, stopping the game for up to 150 ms, several times a minute. They are kept and used again.
+- **The town's Christmas lights no longer show at the Lago**: the bulbs on the houses and the Christmas tree's baubles and star were drawn in every scene, at the town's spots, so a row of them floated over the Lago's notice board. They are the town's now and leave with it.
 - The coffee and the cigarette now stay in your hand while you sit on the ground (C), for you and for everyone who sees you.
 - **One character per browser**: opening the game in a second tab used to put a second copy of you in the room (and play the radio twice). Now the newest tab takes the character over; the older one pauses and offers **play here** to take it back.
 - **Wall notes follow your name**: changing your name in the game left your notes on the wall signed with the old one. They are signed again with the new name.

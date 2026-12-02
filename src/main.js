@@ -24,7 +24,7 @@ import { createLake } from "./lake.js";
 import { duskAt } from "./golden-hour.js";
 import { createColumns } from "./columns.js";
 import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
-import { cellAt as lakeCellAt } from "./lake-layout.js";
+import { cellAt as lakeCellAt, PIER_Y } from "./lake-layout.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
@@ -35,7 +35,7 @@ import { createCat, CATS, CAT_NEAR, CAT_SIT_MS, CAT_RIDE_MS, CAT_FEED_RIDE_CHANC
 import { CAROUSEL, carouselSeat, createCarousel, inClearing, isCarouselSeat, onCarousel } from "./carousel.js";
 import { WHEEL, wheelSeat, createFerrisWheel, inWheelClearing, isWheelSeat, onWheel } from "./ferris-wheel.js";
 import { COASTER, coasterSeat, coasterCycle, coasterRiding, coasterBoardLeft, coasterBackIn, createCoaster, inCoasterClearing, isCoasterSeat, onCoaster } from "./roller-coaster.js";
-import { createSnow, createHouseLights, createChristmasTree, createLampRibbons } from "./christmas.js";
+import { createSnow, createHouseLights, createChristmasTree, createLampRibbons, createPierLights } from "./christmas.js";
 import { TOWN } from "./town-assets.js";
 
 // ---- Asset config (change here to use other files) ----
@@ -761,7 +761,7 @@ function bakeGeometry(o, indexed) {
   return g;
 }
 
-// The town's own Christmas decorations, made once it is in place (src/christmas.js); shown by the switch
+// The town's own Christmas decorations, made once it is in place (src/christmas.js); shown by the switch (in lobbyRoot: they leave with the town)
 let houseLights = null,
   christmasTree = null;
 const XMAS_TREE_NEAR = new THREE.Vector2(POND.island.x, POND.island.z); // the island's pine, in the middle of the pond
@@ -779,7 +779,7 @@ function dressTownForChristmas(root) {
     ray.set(new THREE.Vector3(x, y, z), new THREE.Vector3(0, 0, -1));
     return ray.intersectObjects(townMeshes, false)[0]?.point.z;
   };
-  houseLights = createHouseLights({ scene, houses: [...houses.values()], roofAt: topHeight, wallAt });
+  houseLights = createHouseLights({ scene: lobbyRoot, houses: [...houses.values()], roofAt: topHeight, wallAt });
   whenChristmas((on) => houseLights.setOn(on));
   // the Christmas tree: the pine nearest that spot (the tallest part of it, in the village's trees)
   const pines = townMeshes
@@ -789,7 +789,7 @@ function dressTownForChristmas(root) {
   const nearest = Math.min(...pines.map((p) => p.d));
   const pine = pines.filter((p) => p.d < nearest + 1.5).sort((a, b) => b.box.max.y - a.box.max.y)[0];
   if (pine) {
-    christmasTree = createChristmasTree({ scene, tree: pine.o });
+    christmasTree = createChristmasTree({ scene: lobbyRoot, tree: pine.o });
     whenChristmas((on) => christmasTree.setOn(on));
   }
 }
@@ -5996,6 +5996,14 @@ function lakeKit() {
   };
 }
 // draw and collide with that scene only
+// The Lago's Christmas, made with the lake (src/christmas.js): a string of lights down both sides of
+// the pier, and the town's ribbon on its lamp post
+let lakeXmas = null;
+function dressLakeForChristmas(l) {
+  lakeXmas = createPierLights({ scene: l.group, posts: l.pierPosts, y: PIER_Y + 0.55 });
+  const ribbon = createLampRibbons({ posts: [l.lamp] });
+  whenChristmas((on) => (lakeXmas.setOn(on), ribbon.setOn(on)));
+}
 function useWorld(id) {
   waterMeshes.clear();
   edgeMeshes.clear();
@@ -6020,6 +6028,7 @@ function useWorld(id) {
     // built once the town is loaded: it borrows the town's pieces
     if (!lake && lobbyWorld) {
       lake = createLake(lakeKit());
+      dressLakeForChristmas(lake);
       applyLook(currentLook);
     }
     lobbyRoot.removeFromParent();
@@ -6532,6 +6541,7 @@ function loop() {
   snow.update(dt, pos, dayAmount, rainAmount);
   houseLights?.update(performance.now() / 1000, dayAmount);
   christmasTree?.update(performance.now() / 1000, dayAmount);
+  if (sceneId !== HOME) lakeXmas?.update(performance.now() / 1000, dayAmount);
   stones.update(dt);
   if (pondBox && sceneId === HOME && !pondFrozen) fish.update(roomNow(), pondBox, pond); // the town pond's fish: not under the ice, not in another scene
   updateFireflies();

@@ -477,6 +477,8 @@ export function createLake(kit) {
     blocked,
     fireflies,
     board,
+    lamp, // the lamp post by the landing (a ribbon at Christmas)
+    pierPosts: posts, // { x, z }, their tops PIER_Y + 0.4 (the lights at Christmas)
     seats: layout.seats.map((b) => ({ ...b, y: 0 })), // { x, y, z, face }: two seats each, as main.js's benches
     seatBoxes,
     // night: 0 by day, 1 at night; swingBusy: someone sits on it, so it holds still
