@@ -417,6 +417,7 @@ function prepareTown(fbx) {
         solidBoxes.push(new THREE.Box3().setFromObject(o));
     });
     placeLakeSign();
+    placeTrailLanterns();
     fairSign.root.position.y = groundHeight(fairSign.posts[0].x, fairSign.posts[0].z);
     // nobody walks through it: the board comes down to knee height
     solidBoxes.push(new THREE.Box3(
@@ -5482,6 +5483,8 @@ const social = setupSocial({
   elMsgsLocal,
   elInput,
   sceneName: () => SCENES[sceneId].name,
+  scene: () => sceneId,
+  goTo: goToScene,
   playerActions: (seen) => rps.actionsFor(seen),
 });
 // rock, paper, scissors: challenge someone close by from their profile; only the two of you see it
@@ -6029,6 +6032,7 @@ function useWorld(id) {
   firefliesPlaced = false;
   placeFireflies();
   document.querySelector("#place b").textContent = SCENES[id].name;
+  if (id === "lago") markLago(3); // been there: no more hints
 }
 if (sceneId !== HOME) useWorld(sceneId);
 
@@ -6098,6 +6102,80 @@ function updatePlaceCard(now) {
   void placeCard.offsetWidth; // start the animation again
   placeCard.classList.add("on");
 }
+// to another scene from anywhere (a friend's "go" in the friends list): the way the path would take you
+function goToScene(to) {
+  const portal = SCENES[sceneId].portals.find((p) => p.to === to);
+  if (!portal || travelling || gamePaused) return;
+  if (mySeat >= 0) standUp();
+  travel(portal);
+}
+
+// The path up to the Lago, lit: little lanterns on both sides from the top of the town into the pines,
+// so the way out shows from the town, at night most of all. Built here (a post and a warm box), with a
+// glow that is off by day; no light of their own, so no shadow maps and nothing more for the GPU.
+const TRAIL_LANTERNS = [-38, -42, -45.8].flatMap((z) => [{ x: -2.4, z }, { x: 2.4, z }]);
+const trailGlows = [];
+const trailLanterns = (() => {
+  const g = new THREE.Group();
+  g.name = "TrailLanterns";
+  const postGeo = new THREE.BoxGeometry(0.14, 1.1, 0.14);
+  const boxGeo = new THREE.BoxGeometry(0.38, 0.42, 0.38);
+  const wood = new THREE.MeshLambertMaterial({ color: "#5a3a22" });
+  const lamp = new THREE.MeshLambertMaterial({ color: "#3a2a1a", emissive: "#ffb347", emissiveIntensity: 1 });
+  for (const at of TRAIL_LANTERNS) {
+    const one = new THREE.Group();
+    one.userData.at = at;
+    const post = new THREE.Mesh(postGeo, wood);
+    post.position.y = 0.55;
+    const box = new THREE.Mesh(boxGeo, lamp);
+    box.position.y = 1.3;
+    const glow = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: glowTexture, color: "#ffb347", transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    glow.scale.set(2.6, 2.6, 1);
+    glow.position.y = 1.3;
+    trailGlows.push(glow);
+    one.add(post, box, glow);
+    g.add(one);
+  }
+  return g;
+})();
+function placeTrailLanterns() {
+  for (const one of trailLanterns.children) {
+    const { x, z } = one.userData.at;
+    one.position.set(x, groundHeight(x, z), z);
+  }
+  if (!trailLanterns.parent) lobbyRoot.add(trailLanterns);
+}
+// the glow follows the night (and the graphics settings' lighting fx)
+function updateTrailLanterns() {
+  const night = THREE.MathUtils.clamp(1 - dayAmount * 1.6, 0, 1);
+  for (const glow of trailGlows) {
+    glow.material.opacity = 0.55 * night;
+    glow.visible = night > 0.02 && (quality?.lights ?? true);
+  }
+}
+
+// Someone who has never been to the Lago is told once, after a while in the town, that it is there.
+// Remembered in this browser once they have been there (or have been told 3 times).
+// (functions, not constants: useWorld runs before this line when you come back to the Lago)
+const LAGO_HINT_AFTER_MS = 45000;
+function lagoSeen() {
+  try { return Number(localStorage.getItem("lago-seen")) || 0; } catch { return 3; }
+}
+function markLago(n) {
+  try { localStorage.setItem("lago-seen", String(n)); } catch {}
+}
+let lagoHintTimer = 0;
+addEventListener("game:pause", (e) => {
+  clearTimeout(lagoHintTimer);
+  if (e.detail || lagoSeen() >= 3) return;
+  lagoHintTimer = setTimeout(() => {
+    if (sceneId !== HOME || gamePaused || lagoSeen() >= 3) return;
+    addToHistory("system", "psst: past the houses, the path at the top of the town goes up to the Lago ↑ (a lake, a pier and a swing)");
+    markLago(lagoSeen() + 1);
+  }, LAGO_HINT_AFTER_MS);
+});
 
 // near a portal, a hint over it says where it goes
 function updatePortalHint() {
@@ -6577,6 +6655,7 @@ function loop() {
   updateSitPrompt(eNow === "sit" ? freeSeat : -1);
   updateCoasterSign();
   updateLakeSign();
+  updateTrailLanterns();
   updateWallPrompt();
   updateNewsPrompt();
   updateStonePrompt();

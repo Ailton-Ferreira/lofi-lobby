@@ -19,6 +19,10 @@ export const MEDALS = {
 // worker/social.js); this copy only says when to stop telling guests about it.
 const FOUNDER_UNTIL = Date.UTC(2026, 11, 1, 3);
 
+// where an online friend is, after their name in the friends list
+const WHERE = { lobby: "in town", lago: "at the Lago" };
+const GO = { lobby: "go to town", lago: "go to the Lago" };
+
 const BIO_MAX = 200; // characters of "about me" (the room cuts it there too)
 
 const svg = (d, size = 16) =>
@@ -37,6 +41,7 @@ const ICON = {
   logout: svg('<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>'),
   dock: svg('<path d="M4 5h16v14H4zM14 5v14"/>'),
   send: svg('<path d="m5 12 14-7-5 14-3-6z"/>'),
+  go: svg('<path d="M5 12h13M13 6l6 6-6 6"/>'),
   heart: svg('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', 14),
   link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
   linkedin: svg('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/>', 12),
@@ -370,6 +375,13 @@ export function setupSocial(game) {
       return b;
     };
     const dot = (f) => $("i", { className: "dot" + (f.online ? " on" : ""), title: f.online ? "online" : "offline" });
+    // where an online one is, and a way there when it is the other scene
+    const where = (f) => {
+      if (!f.online || !WHERE[f.scene]) return [];
+      const at = $("small", { className: "where", textContent: WHERE[f.scene] });
+      if (f.scene === game.scene()) return [at];
+      return [at, icon("go", GO[f.scene], () => (closeAll(), game.goTo(f.scene)))];
+    };
     const talk = (f) => {
       const unread = chats.get(f.n)?.unread ?? f.unread;
       return [...(unread ? [$("span", { className: "count", textContent: unread })] : []), icon("chat", "message", () => (closeAll(), openChat(f.n, f)))];
@@ -378,8 +390,8 @@ export function setupSocial(game) {
     const sorted = (list) => [...list].sort((a, b) => b.online - a.online || a.name.localeCompare(b.name));
     const rows = [
       ...friends.in.map((f) => $("div", { className: "row ask" }, who(f), icon("yes", "accept friend", () => friendAction(f.n, "add"), "main"), icon("no", "decline", () => friendAction(f.n, "remove"), "danger"))),
-      ...sorted(friends.friends).map((f) => $("div", { className: "row" }, dot(f), who(f), ...talk(f))),
-      ...sorted(friends.chats).map((f) => $("div", { className: "row" }, dot(f), who(f), ...talk(f), icon("add", "add friend", () => friendAction(f.n, "add")))),
+      ...sorted(friends.friends).map((f) => $("div", { className: "row" }, dot(f), who(f), ...where(f), ...talk(f))),
+      ...sorted(friends.chats).map((f) => $("div", { className: "row" }, dot(f), who(f), ...where(f), ...talk(f), icon("add", "add friend", () => friendAction(f.n, "add")))),
       ...friends.out.map((f) => $("div", { className: "row wait" }, who(f), icon("sent", "friend request sent: cancel", () => friendAction(f.n, "remove")))),
     ];
     const title = $("header", {}, $("span", { className: "glyph", innerHTML: ICON.friends, title: "friends" }), closeBtn());
@@ -734,7 +746,7 @@ export function setupSocial(game) {
         drawAccount();
       } else if (m.t === "friend-online") {
         const f = known(m.n);
-        if (f) f.online = !!m.online;
+        if (f) Object.assign(f, { online: !!m.online, scene: m.online ? m.scene : undefined });
         if (chats.has(m.n)) drawTab(chats.get(m.n));
         if (!friendsCard.hidden) drawFriends();
         if (shown === m.n) game.send({ t: "profile", n: m.n });
@@ -768,7 +780,10 @@ export function setupSocial(game) {
     /** @returns {"global"|"local"} the room chat the box talks to (the one open last, when a private chat is open) */
     roomScope: () => lastRoom,
     /** Through a portal: the local tab now names the new scene. */
-    sceneChanged: drawRoomTabs,
+    sceneChanged() {
+      drawRoomTabs();
+      if (!friendsCard.hidden) drawFriends(); // "go" now points the other way
+    },
     /** A new line in the global or local chat: counted on its tab while that chat is out of sight. */
     roomLine(scope) {
       if (active === scope && chatVisible() && document.visibilityState === "visible") return;

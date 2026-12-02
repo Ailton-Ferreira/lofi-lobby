@@ -1738,7 +1738,7 @@ export class Room {
   }
 }
 
-installSocial(Room, { cleanText });
+installSocial(Room, { cleanText, roomOf });
 installRps(Room, { roomOf });
 
 export default {
