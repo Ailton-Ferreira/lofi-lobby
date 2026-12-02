@@ -96,7 +96,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Town model loading | Production builds include a gzip copy of the FBX. The browser tries that copy first when it supports gzip decompression, then the original FBX, then the code-built town | [ADR 025](docs/adr/025-gzip-town-model.md) |
 | Admin | Secret `ADMIN_PASSWORD`, checked in the room object in constant time, few tries per IP; the browser keeps a 7-day session in an `HttpOnly` cookie, never the password (`worker/admin.js`) | [ADR 026](docs/adr/026-admin-session-cookie.md) |
 
-**Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
+**Scenes.** Every scene is served by the same Durable Object, which keeps each connection's scene on its socket ([ADR 016](docs/adr/016-scenes-share-one-durable-object.md)); a portal (a box at a map edge, or a door opened with E, in [`src/scenes.js`](src/scenes.js)) closes the socket, swaps the scene and joins the next one behind a short fade. The town is loaded once and kept out of the scene while you're away, so only one place is drawn at a time.
 
 **Limits of this design.** A room is one object, so it holds a few dozen players (capped at 100); growing past that would mean opening more rooms, not a bigger one. Positions are relayed, not simulated on the server, so a modified client can teleport; nothing in the lobby is worth cheating for. The YouTube player can't be fully controlled (ads, embeds disabled by the owner): those videos are skipped. It plays off screen, which YouTube's terms for embedded players do not expect.
 
@@ -129,6 +129,9 @@ src/
   farm-layout.js    where the beds and everything else on the farm stand (pure, tested)
   farm-rules.js     planting, watering, growth and harvest (pure, tested)
   farm-ui.js        the farm's prompt and seed picker
+  cafe.js           the café: its front on the town's small house, and its inside
+  cafe-layout.js    where the café's tables, seats and laptops stand (pure, tested)
+  barista.js        the café's barista: the female trainer in a café uniform, and her routine
   columns.js        which meshes stand over a point, for the height and water rays (tested)
   see-through.js    half see-through circle around you on what stands in front
 test/               unit tests (npm test)
