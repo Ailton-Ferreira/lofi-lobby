@@ -135,7 +135,12 @@ export function setupWall({ getName, getGender, isAdmin, getSession = () => "", 
     b.title = "see " + (entry.name || "their") + "'s profile";
     b.addEventListener("click", (e) => {
       e.stopPropagation();
-      openAuthor({ name: entry.name, gender: entry.gender === "female" ? "female" : "male", n: Number.isSafeInteger(entry.n) ? entry.n : -1 });
+      openAuthor({
+        name: entry.name,
+        gender: entry.gender === "female" ? "female" : "male",
+        n: Number.isSafeInteger(entry.n) ? entry.n : -1,
+        at: entry.at,
+      });
     });
     return b;
   };
