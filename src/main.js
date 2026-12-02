@@ -80,23 +80,12 @@ function trainerLook(gender, cap) {
   const g = gender === "female" ? "female" : "male";
   const c = capOf(cap) ?? SHEET_CAP[g];
   if (!looks.has(g + c)) {
-    looks.set(g + c, new Promise((done) => {
-      const cut = (sheet, cfg) => {
-        const f = framePos(cfg, "down", 0);
-        const cv = Object.assign(document.createElement("canvas"), { width: f.w, height: f.h });
-        cv.getContext("2d").drawImage(sheet, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
-        done(cv);
-      };
-      const drawn = () => cut(generateOriginalTrainer(g, c), GRID); // no sheet: the trainer drawn in code
-      if (!sheetAvailable(g)) return drawn();
-      const img = new Image();
-      img.onload = () => {
-        const t = { image: img, dispose() {} }; // removeBackground works on a texture: this stands in for one
-        removeBackground(t, CROP[g], g, c);
-        cut(t.image, CROP[g]);
-      };
-      img.onerror = drawn;
-      img.src = SHEETS[g];
+    looks.set(g + c, trainerSheet(g, c).then(({ source, cfg }) => {
+      if (cfg === GRID && SHEETS[g]) looks.delete(g + c);
+      const f = framePos(cfg, "down", 0);
+      const cv = Object.assign(document.createElement("canvas"), { width: f.w, height: f.h });
+      cv.getContext("2d").drawImage(source.data, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+      return cv;
     }));
   }
   return looks.get(g + c);
@@ -147,10 +136,6 @@ function recolorCap(d, width, gender, cap) {
         for (const [i, to] of paint) d.set(to, i); // after looking, so a painted pixel doesn't change its neighbours' answer
       }
 }
-// configured sheets that failed to load (missing file): use the original
-const failedSheets = new Set();
-const sheetAvailable = (g) => !!SHEETS[g] && !failedSheets.has(g);
-
 // Layout of the original trainers (4x4 grid)
 const GRID = {
   layout: "grid",
@@ -186,7 +171,7 @@ const CHARACTER = {
     return SHEETS[GENDER];
   },
   get cfg() {
-    return sheetAvailable(GENDER) ? CROP[GENDER] : GRID;
+    return sheetTex.userData.cfg;
   },
   get layout() {
     return this.cfg.layout;
@@ -3119,35 +3104,75 @@ function isFree(x, z, currentY, inTown = false) {
 
 // ---- Character (billboard sprite) ----
 // Without a configured sheet, uses an original trainer generated in pixel art.
-function createCharacterTexture(gender) {
-  const path = sheetAvailable(gender) ? SHEETS[gender] : null;
-  if (path) {
-    const t = texLoader.load(
-      path,
-      (t) => {
-        t.magFilter = t.minFilter = THREE.NearestFilter;
-        t.colorSpace = THREE.SRGBColorSpace;
-        removeBackground(t);
-        setFrame("down", 0);
-        dispatchEvent(new Event("trainer:look")); // the start screen's preview
-      },
-      undefined,
-      () => {
-        // asset unavailable: fall back to the original trainer
-        failedSheets.add(gender);
-        if (gender === GENDER) applyGender(GENDER);
-      },
-    );
-    return t;
+// One download per gender and one image (and GPU texture) per look, shared by every trainer with it.
+const sheetImages = new Map();
+function sheetImage(g) {
+  if (!sheetImages.has(g)) {
+    const loading = new Promise((ok, fail) => {
+      const img = new Image();
+      img.onload = () => ok(img);
+      img.onerror = fail;
+      img.src = SHEETS[g];
+    });
+    loading.catch(() => sheetImages.delete(g));
+    sheetImages.set(g, loading);
   }
-  const t = new THREE.CanvasTexture(generateOriginalTrainer(gender, myCap()));
-  t.magFilter = t.minFilter = THREE.NearestFilter;
-  t.colorSpace = THREE.SRGBColorSpace;
-  queueMicrotask(() => {
+  return sheetImages.get(g);
+}
+const lookSheets = new Map();
+const drawnSheets = new Map();
+function drawnSheet(g, cap) {
+  const key = g + cap;
+  if (!drawnSheets.has(key)) drawnSheets.set(key, { source: new THREE.TextureSource(generateOriginalTrainer(g, cap)), cfg: GRID });
+  return drawnSheets.get(key);
+}
+function trainerSheet(g, cap) {
+  if (!SHEETS[g]) return Promise.resolve(drawnSheet(g, cap));
+  const key = g + cap;
+  if (!lookSheets.has(key)) {
+    const sheet = sheetImage(g).then((img) => ({ source: new THREE.TextureSource(cleanSheet(img, CROP[g], g, cap)), cfg: CROP[g] }));
+    sheet.catch(() => lookSheets.delete(key));
+    lookSheets.set(key, sheet);
+  }
+  return lookSheets.get(key).catch(() => drawnSheet(g, cap));
+}
+// A trainer's own texture over its look's image; a stand-in keeps trying the sheet until it comes.
+const SHEET_RETRY_MS = 5000;
+function trainerTexture(g, cap, ready) {
+  const tex = new THREE.Texture();
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.cfg = SHEETS[g] ? CROP[g] : GRID;
+  let gone = false,
+    swapping = false,
+    tries = 0;
+  tex.addEventListener("dispose", () => (gone = !swapping));
+  const take = ({ source, cfg }) => {
+    if (gone) return;
+    if (tex.version > 0) {
+      swapping = true;
+      tex.dispose();
+      swapping = false;
+    }
+    tex.source = source;
+    tex.userData.cfg = cfg;
+    tex.version++; // not needsUpdate: that would upload the shared image again
+    ready?.(tex);
+  };
+  const retryLater = () => setTimeout(retry, Math.min(SHEET_RETRY_MS * ++tries, 30000));
+  const retry = () => !gone && trainerSheet(g, cap).then((s) => (s.cfg !== GRID ? take(s) : retryLater()));
+  trainerSheet(g, cap).then((s) => {
+    take(s);
+    if (s.cfg === GRID && SHEETS[g]) retryLater();
+  });
+  return tex;
+}
+function createCharacterTexture(gender) {
+  return trainerTexture(gender, myCap(), (t) => {
+    if (t !== sheetTex) return;
     setFrame("down", 0);
     dispatchEvent(new Event("trainer:look"));
   });
-  return t;
 }
 let sheetTex = createCharacterTexture(GENDER);
 
@@ -3383,8 +3408,7 @@ shadow.rotation.x = -Math.PI / 2;
 scene.add(shadow);
 
 // Replace the sheet's background color (pixel 0,0 of the first frame) with transparent
-function removeBackground(t, cfg = CHARACTER.cfg, gender = GENDER, cap = myCap()) {
-  const img = t.image;
+function cleanSheet(img, cfg, gender, cap) {
   const cv = Object.assign(document.createElement("canvas"), {
     width: img.width,
     height: img.height,
@@ -3405,17 +3429,13 @@ function removeBackground(t, cfg = CHARACTER.cfg, gender = GENDER, cap = myCap()
   }
   recolorCap(d.data, cv.width, gender, cap);
   ctx.putImageData(d, 0, 0);
-  // the sitting row makes the image taller, and a texture already on the GPU can't change size:
-  // dispose of it so the next frame uploads a new one with the new image
-  t.dispose();
-  t.image = withSitFrames(cv, cfg);
-  t.needsUpdate = true;
+  return withSitFrames(cv, cfg);
 }
 
 function setFrame(dir, step, running = false) {
   const img = sheetTex.image;
   if (!img || !img.width) return;
-  const cfg = running && SHEETS[GENDER] ? RUN_CROP[GENDER] : CHARACTER.cfg;
+  const cfg = running && CHARACTER.cfg === CROP[GENDER] ? RUN_CROP[GENDER] : CHARACTER.cfg;
   const { x, y, w, h } = framePos(cfg, dir, step);
   sheetTex.repeat.set(w / img.width, h / img.height);
   sheetTex.offset.set(x / img.width, 1 - (y + h) / img.height);
@@ -4204,26 +4224,10 @@ function createOther(p) {
   if (others.has(p.id)) removeOther(p.id);
   const g = p.gender === "female" ? "female" : "male";
   const cap = capOf(p.cap) ?? SHEET_CAP[g]; // none sent: the cap that trainer is drawn with (red cap, white beanie)
-  const available = sheetAvailable(g);
-  const tex = available
-    ? texLoader.load(
-        SHEETS[g],
-        () => {
-          removeBackground(tex, CROP[g], g, cap);
-          setFrameTex(tex, CROP[g], o.dir, o.step);
-        },
-        undefined,
-        () => {
-          failedSheets.add(g);
-          o.cfg = GRID;
-          tex.dispose(); // a different size from the sheet: a new texture on the GPU
-          tex.image = generateOriginalTrainer(g, cap);
-          tex.needsUpdate = true;
-        },
-      )
-    : new THREE.CanvasTexture(generateOriginalTrainer(g, cap));
-  tex.magFilter = tex.minFilter = THREE.NearestFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const tex = trainerTexture(g, cap, (t) => {
+    o.cfg = t.userData.cfg;
+    setFrameTex(t, o.cfg, o.dir, o.step);
+  });
   const mesh = new THREE.Mesh(
     characterGeo,
     litAround(
@@ -4250,7 +4254,7 @@ function createOther(p) {
     mesh,
     feet: useFeetDepth(mesh),
     tex,
-    cfg: available ? CROP[g] : GRID,
+    cfg: tex.userData.cfg,
     target: new THREE.Vector3(p.x, 0, p.z),
     dir: p.dir || "down",
     step: p.step || 0,
@@ -4639,7 +4643,8 @@ function updateOthers(dt) {
     // on the ground, facing the way they stood (walking or a bench gets them up)
     if (o.ground && (seat || o.step)) o.ground = false;
     const grounded = o.ground && setSitFrameTex(o.tex, o.dir);
-    if (!grounded) setFrameTex(o.tex, running ? RUN_CROP[o.gender] : o.cfg, seat ? seat.dir : o.dir, seat ? 0 : o.step);
+    const cfg = running ? RUN_CROP[o.gender] : o.cfg;
+    if (!grounded) setFrameTex(o.tex, cfg, seat ? seat.dir : o.dir, seat ? 0 : o.step % cfg.steps);
     m.userData.lift = running && o.gender === "male" ? 0.8 : 0; // the male run frames sit higher in their cell
     m.position.y -= m.userData.lift;
     // standing still: on the standing frame, a moment after the last step arrived
@@ -6322,7 +6327,7 @@ function loop() {
   slide.x = Math.abs(slide.x * k) < 0.01 ? 0 : slide.x * k;
   slide.z = Math.abs(slide.z * k) < 0.01 ? 0 : slide.z * k;
   sprite.position.set(pos.x + slide.x, pos.y, pos.z + slide.z);
-  if (running && GENDER === "male") sprite.position.y -= 0.8;
+  if (running && GENDER === "male" && CHARACTER.cfg === CROP.male) sprite.position.y -= 0.8;
   shadow.position.set(pos.x + slide.x, pos.y + 0.05, pos.z + slide.z);
   shadow.visible = mySeat < 0; // would float under the hanging feet
   const zoomHere = zoomNow(); // the same in every scene
