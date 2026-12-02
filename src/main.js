@@ -4408,8 +4408,10 @@ function connect() {
       // what was said before we arrived, one list per scope (also on reconnect, so start clean)
       const list = chatList(m.scope);
       list.replaceChildren();
+      unseenBelow.set(list, 0);
       m.messages.forEach((c) => addToHistory(c.name, c.text, c.id, c.admin, c.color, c.prs, c.n, { at: c.at, scope: m.scope, old: true }));
       list.scrollTop = list.scrollHeight;
+      drawNewMsgs();
     }
     else if (m.t === "radio") receiveCommand(m.command);
     else if (m.t === "ttt") ttt.setGame(m.game);
@@ -4659,6 +4661,31 @@ function updateOthers(dt) {
 const elMsgs = document.querySelector("#msgs");
 const elMsgsLocal = document.querySelector("#msgs-local");
 const chatList = (scope) => (scope === "local" ? elMsgsLocal : elMsgs);
+// lines that came in below while you were reading old ones, per room chat; the pill shows the open one's
+const elNewMsgs = document.querySelector("#new-msgs");
+const unseenBelow = new Map([[elMsgs, 0], [elMsgsLocal, 0]]);
+const nearBottom = (list) => list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+function drawNewMsgs() {
+  const list = [elMsgs, elMsgsLocal].find((l) => !l.hidden);
+  const n = list ? unseenBelow.get(list) : 0;
+  elNewMsgs.hidden = !n;
+  if (n) elNewMsgs.textContent = `\u2193 ${n > 60 ? "60+" : n} new message${n === 1 ? "" : "s"}`;
+}
+for (const list of unseenBelow.keys()) {
+  // down at the newest line (by scrolling or by the pill): nothing left unseen
+  list.addEventListener("scroll", () => {
+    if (unseenBelow.get(list) && nearBottom(list)) unseenBelow.set(list, 0), drawNewMsgs();
+  }, { passive: true });
+  // a tab switch shows the other list
+  new MutationObserver(drawNewMsgs).observe(list, { attributes: true, attributeFilter: ["hidden"] });
+}
+elNewMsgs.addEventListener("click", () => {
+  const list = [elMsgs, elMsgsLocal].find((l) => !l.hidden);
+  if (!list) return;
+  list.scrollTop = list.scrollHeight;
+  unseenBelow.set(list, 0);
+  drawNewMsgs();
+});
 const chatTime = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const elInput = document.querySelector("#msg");
 const bubbles = new Map(); // owner (mesh) -> { el, until }
@@ -4758,10 +4785,11 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date
   head.append(s, when);
   d.append(head, t);
   // follow new messages only if already at the bottom (don't yank someone reading old ones)
-  const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  const atBottom = nearBottom(list);
   list.append(d);
   while (list.children.length > 60) list.firstChild.remove();
   if (atBottom || name === NAME) list.scrollTop = list.scrollHeight;
+  else if (!old) unseenBelow.set(list, unseenBelow.get(list) + 1), drawNewMsgs();
   if (!old && name !== "system") social.roomLine(scope === "local" ? "local" : "global");
 }
 

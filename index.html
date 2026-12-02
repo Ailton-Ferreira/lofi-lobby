@@ -121,6 +121,12 @@
   #send { display: grid; place-items: center; width: 42px; flex-shrink: 0; color: #1b1406; background: #ffc95a; border: 0; border-radius: 6px; padding: 0; cursor: pointer; }
   #send:hover { background: #ffd47a; }
   #send:active { transform: translateY(1px); }
+  /* new lines below while you read old ones: a pill over the box, a click goes down to them */
+  #new-msgs { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 1; font: inherit; font-size: 11px;
+              line-height: 14px; padding: 5px 12px; color: #1b1406; background: #ffc95a; border: 0; border-radius: 999px;
+              box-shadow: 0 2px 10px rgba(0,0,0,.45); cursor: pointer; white-space: nowrap; }
+  #new-msgs:hover { background: #ffd47a; }
+  #new-msgs[hidden] { display: none; }
   #chat input::placeholder { color: #9a9db0; }
   /* bubble + arrow as a single shape (clip-path): one background, no double
      transparency where the arrow meets the bubble; the outline comes from the shape's drop-shadow */
@@ -418,6 +424,7 @@
   <header><b>chat</b></header>
   <div id="msgs"></div>
   <div id="msgs-local" hidden></div>
+  <button id="new-msgs" type="button" hidden></button>
   <form><input id="msg" maxlength="140" autocomplete="off" placeholder="press enter to talk…" /><button id="send" type="submit" title="send" aria-label="send"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></form>
 </div>
 <div id="enter">
