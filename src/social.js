@@ -86,7 +86,7 @@ const confirmIcon = (name, label, question, fn, kind = "danger") => {
  *   login() and logout() (the GitHub login), say(text) (a system line in the room's chat),
  *   me() -> { name, color, prs, gender, cap }, look(gender, cap) -> Promise<canvas> (a trainer's
  *   front frame), elMsgs, elMsgsLocal and elInput (the global and local chat's lists, and the box),
- *   sceneName() (the scene you are in),
+ *   sceneName() (the scene you are in), showChat() (optional desktop unhide),
  *   playerActions(seen) -> [button] (optional: more buttons on a player's profile, for guests too)
  */
 export function setupSocial(game) {
@@ -433,7 +433,8 @@ export function setupSocial(game) {
       badge.classList.toggle("on", roomUnread[scope] > 0);
     }
   }
-  chatHeader.replaceChildren(tabs);
+  const chatClose = chatHeader.querySelector("#chat-close");
+  chatHeader.replaceChildren(tabs, ...(chatClose ? [chatClose] : []));
   const dmMsgs = $("div", { id: "dm-msgs", hidden: true });
   game.elMsgs.after(dmMsgs);
   const roomPlaceholder = game.elInput.placeholder;
@@ -448,14 +449,14 @@ export function setupSocial(game) {
     const when = $("time", { dateTime: new Date(at).toISOString(), textContent: new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
     return $("div", { className: "m" }, $("div", { className: "head" }, who, when), $("span", { textContent: text })); // textContent: no HTML from a message
   };
-  const chatVisible = () => !TOUCH || chatPanel.classList.contains("open");
-  // the room chat on screen again (the phone's sheet opened, the browser tab came back): it is read
+  const chatVisible = () => (!TOUCH ? !chatPanel.hidden : chatPanel.classList.contains("open"));
+  // the room chat on screen again (the phone's sheet opened, desktop chat shown, the browser tab came back): it is read
   const roomSeen = () => {
     if (!isRoom(active) || !chatVisible() || document.visibilityState !== "visible" || !roomUnread[active]) return;
     roomUnread[active] = 0;
     drawRoomTabs();
   };
-  new MutationObserver(roomSeen).observe(chatPanel, { attributes: true, attributeFilter: ["class"] });
+  new MutationObserver(roomSeen).observe(chatPanel, { attributes: true, attributeFilter: ["class", "hidden"] });
   document.addEventListener("visibilitychange", roomSeen);
   // am I looking at this chat right now (so what arrives is read)
   const watching = (c) => document.visibilityState === "visible" && (c.win ? true : active === c.n && chatVisible());
@@ -546,7 +547,8 @@ export function setupSocial(game) {
       });
       input.addEventListener("keydown", (e) => e.key === "Escape" && input.blur());
       const bar = $("header", {}, $("i", { className: "dot" }), $("b", { className: "nm" }), $("small", { textContent: `#${c.n}` }),
-        icon("dock", "back into the chat", () => (dock(c), show(c.n))), icon("no", "close", () => closeChat(c.n), "close"));
+        icon("dock", "back into the chat", () => (dock(c), show(c.n), game.showChat?.(), !TOUCH && game.elInput.focus())),
+        icon("no", "close", () => closeChat(c.n), "close"));
       bar.addEventListener("pointerdown", (e) => {
         if (e.target.closest("button")) return;
         const r = c.win.getBoundingClientRect();
@@ -604,8 +606,27 @@ export function setupSocial(game) {
     const c = chatWith(n, seen);
     if (c.win) return c.win.querySelector("input").focus();
     show(n);
+    game.showChat?.();
     chatPanel.classList.add("open"); // phones: the chat is a sheet
     if (!TOUCH) game.elInput.focus();
+  }
+  function onChatShown() {
+    if (active === "room") {
+      game.elMsgs.scrollTop = game.elMsgs.scrollHeight;
+      return;
+    }
+    const c = chats.get(active);
+    if (!c) return;
+    if (!c.loaded) game.send({ t: "dm-open", n: active });
+    else drawChat(c);
+    if (watching(c) && c.unread) {
+      c.unread = 0;
+      if (known(active)) known(active).unread = 0;
+      game.send({ t: "dm-read", n: active });
+      drawTab(c);
+      drawAccount();
+    }
+    dmMsgs.scrollTop = dmMsgs.scrollHeight;
   }
   function closeChat(n) {
     const c = chats.get(n);
@@ -791,6 +812,7 @@ export function setupSocial(game) {
       drawRoomTabs();
     },
     sessionEnded,
+    onChatShown,
     /** @returns {number} my account number, or -1 */
     myAccount: () => (account ? account.n : -1),
     openProfile,

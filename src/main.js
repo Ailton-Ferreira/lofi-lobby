@@ -4938,6 +4938,7 @@ function addToHistory(name, text, id, admin, color, prs = 0, n = -1, { at = Date
   const list = chatList(scope);
   const d = document.createElement("div");
   d.className = admin ? "m admin" : "m";
+  if (old) d.dataset.replay = "1";
   const s = document.createElement("small");
   s.textContent = name;
   if (prs > 0) showPrs(s.appendChild(Object.assign(document.createElement("span"), { className: "prs" })), prs);
@@ -5391,9 +5392,16 @@ document.querySelector("#chat form").addEventListener("submit", (e) => {
     ws.send(JSON.stringify({ t: "chat", text, scope }));
   else receiveChat("me", NAME, text, false, COLOR, 0, -1, { scope }); // offline: show only to me
 });
+const elChat = document.querySelector("#chat");
+const chatVisBtn = document.querySelector("#chat-vis");
+const chatCloseBtn = document.querySelector("#chat-close");
+const chatToggleBtn = document.querySelector("#chat-toggle");
+let chatHidden = false;
+try { chatHidden = !MOBILE && localStorage.getItem("chat-hidden") === "1"; } catch {}
+if (chatHidden) elChat.hidden = true;
 // Enter opens the chat; Esc leaves it
 addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !typing() && !document.activeElement?.closest?.("#ttt")) {
+  if (e.key === "Enter" && !typing() && !chatHidden && !document.activeElement?.closest?.("#ttt")) {
     e.preventDefault();
     elInput.focus();
   } else if (e.key === "Escape" && typing()) elInput.blur();
@@ -5625,8 +5633,49 @@ const social = setupSocial({
   sceneName: () => SCENES[sceneId].name,
   scene: () => sceneId,
   goTo: goToScene,
+  showChat: () => setChatHidden(false),
   playerActions: (seen) => rps.actionsFor(seen),
 });
+function setChatHidden(hidden, save = true) {
+  if (MOBILE) return;
+  chatHidden = !!hidden;
+  elChat.hidden = chatHidden;
+  chatVisBtn?.classList.toggle("on", chatHidden);
+  chatVisBtn?.setAttribute("aria-label", chatHidden ? "show chat" : "hide chat");
+  chatVisBtn?.setAttribute("aria-pressed", String(chatHidden));
+  if (save) try { localStorage.setItem("chat-hidden", chatHidden ? "1" : "0"); } catch {}
+  if (chatHidden) {
+    if (elChat.contains(document.activeElement)) document.activeElement.blur();
+    atList.hidden = true;
+    modMenu.hidden = true;
+  } else {
+    chatToggleBtn?.classList.remove("unread");
+    social.onChatShown?.();
+  }
+}
+if (!MOBILE && chatToggleBtn) {
+  chatToggleBtn.title = "show chat (V)";
+  chatToggleBtn.setAttribute("aria-label", "show chat");
+}
+setChatHidden(chatHidden, false);
+chatVisBtn?.addEventListener("click", (e) => {
+  e.currentTarget.blur();
+  setChatHidden(!chatHidden);
+});
+chatCloseBtn?.addEventListener("click", (e) => {
+  e.currentTarget.blur();
+  setChatHidden(true);
+});
+if (!MOBILE) {
+  chatToggleBtn?.addEventListener("click", (e) => {
+    e.currentTarget.blur();
+    setChatHidden(false);
+  });
+  addEventListener("keydown", (e) => {
+    if (typing() || e.repeat || gamePaused || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === "v") setChatHidden(!chatHidden);
+  });
+}
 // rock, paper, scissors: challenge someone close by from their profile; only the two of you see it
 const rps = createRps({
   send: (msg) => MULTIPLAYER && ws?.readyState === 1 && (ws.send(JSON.stringify(msg)), true),
