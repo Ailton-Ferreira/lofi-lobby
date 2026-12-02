@@ -11,6 +11,7 @@
 - **Chat on either side**: the arrows button in the commands card moves the chat to the left (the other cards go to the right) and back. Remembered, on computers.
 
 ### Fixed
+- **Trainers walking off by themselves**: held movement keys and the touch joystick are now cleared on window `blur`, tab hide (`visibilitychange`), right-click (`contextmenu`), `lostpointercapture`, pause, and modal overlays (wall / newsstand), modified chords (`Ctrl`/`Alt`/`Meta` + `W`/`A`/`S`/`D`) no longer latch movement, and `keyup` releases both logical `e.key` and physical `e.code` so layout or dead-key shifts never stick a direction.
 - **Players standing in the pond after a deploy**: a spot saved before the town changed could be sent by a tab in the background (which had not checked it yet) or by a tab that loaded the old game again. The room now puts anyone who reports themselves inside the pond at the spawn, before the others see them, and a tab that keeps walking in the water is sent through a reload (at most once per IP every 5 minutes). Every tab also checks, on each connection and every 5 minutes, that it runs the build the site serves.
 
 ### Changed

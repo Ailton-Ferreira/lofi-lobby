@@ -12,6 +12,7 @@ import { NEWS_NEAR, createNewsstand, setupNews } from "./news.js";
 import { createFairSign } from "./fair-sign.js";
 import { createStones } from "./stones.js";
 import { createEmotes, createEmotePicker } from "./emotes.js";
+import { createMovementInput } from "./movement-input.js";
 import { EMOTE_EVERY_MS, emoteIndex } from "./emote-list.js";
 import { createJumpingFish } from "./fish.js";
 import { addSitFrames, sitFramePos, SIT_DROP } from "./ground-sit.js";
@@ -3529,24 +3530,9 @@ function updateOcclusion() {
 }
 
 // ---- Movement ----
-const keys = {};
+const moveInput = createMovementInput();
+const { keys } = moveInput;
 let gamePaused = true;
-addEventListener("game:pause", (e) => {
-  gamePaused = e.detail;
-  if (gamePaused) Object.keys(keys).forEach((k) => (keys[k] = false));
-});
-// typing anywhere (the chat, a private chat's window, a name, the wall): the keys are letters, not steps
-const inTextField = (el = document.activeElement) => ["INPUT", "TEXTAREA"].includes(el?.tagName) || !!el?.isContentEditable;
-addEventListener("keydown", (e) => {
-  if (inTextField()) return;
-  keys[e.key.toLowerCase()] = true;
-});
-// a key held while a text field takes the focus would never be released for the game: let go of all
-addEventListener("focusin", (e) => {
-  if (inTextField(e.target)) Object.keys(keys).forEach((k) => (keys[k] = false));
-});
-addEventListener("keyup", (e) => (keys[e.key.toLowerCase()] = false));
-
 // Touch: a floating joystick. Put a finger anywhere on the scene and drag;
 // pushing past ~90% of the ring runs.
 const STICK_R = 56;
@@ -3554,9 +3540,44 @@ const stick = { id: null, ox: 0, oy: 0, x: 0, z: 0, mag: 0 };
 const elStick = Object.assign(document.createElement("div"), { id: "stick" });
 elStick.append(Object.assign(document.createElement("div"), { className: "knob" }));
 document.body.append(elStick);
+const releaseStick = (e) => {
+  if (stick.id === null || (e && e.pointerId !== stick.id)) return;
+  const id = stick.id;
+  Object.assign(stick, { id: null, x: 0, z: 0, mag: 0 });
+  elStick.classList.remove("on");
+  elStick.firstChild.style.transform = "";
+  if (!e && canvasEl.hasPointerCapture?.(id)) canvasEl.releasePointerCapture(id);
+};
+// Clear both held keys and touch stick whenever the game loses input (blur, tab switch,
+// context menu, pause, text field focus, or modal overlays) so trainers never walk off alone.
+const clearMovement = () => {
+  moveInput.clearKeys();
+  releaseStick();
+};
+const movementBlocked = () => gamePaused || wall.isOpen() || news.isOpen() || travelling;
+addEventListener("game:pause", (e) => {
+  gamePaused = e.detail;
+  if (gamePaused) clearMovement();
+});
+// typing anywhere (the chat, a private chat's window, a name, the wall): the keys are letters, not steps
+const inTextField = (el = document.activeElement) => ["INPUT", "TEXTAREA"].includes(el?.tagName) || !!el?.isContentEditable;
+addEventListener("keydown", (e) => {
+  moveInput.onKeyDown(e, inTextField() || movementBlocked());
+});
+// a key held while a text field takes the focus would never be released for the game: let go of all
+addEventListener("focusin", (e) => {
+  if (inTextField(e.target)) clearMovement();
+});
+addEventListener("keyup", (e) => moveInput.onKeyUp(e));
+addEventListener("blur", clearMovement);
+addEventListener("contextmenu", clearMovement);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearMovement();
+});
+
 const canvasEl = renderer.domElement;
 canvasEl.addEventListener("pointerdown", (e) => {
-  if (e.pointerType !== "touch" || stick.id !== null || gamePaused) return;
+  if (e.pointerType !== "touch" || stick.id !== null || movementBlocked()) return;
   document.activeElement?.blur?.(); // close the keyboard
   stick.id = e.pointerId;
   stick.ox = e.clientX;
@@ -3580,14 +3601,9 @@ canvasEl.addEventListener("pointermove", (e) => {
   stick.z = stick.mag > 0.2 ? vy / STICK_R : 0;
   elStick.firstChild.style.transform = `translate(${vx}px, ${vy}px)`;
 });
-const releaseStick = (e) => {
-  if (e.pointerId !== stick.id) return;
-  Object.assign(stick, { id: null, x: 0, z: 0, mag: 0 });
-  elStick.classList.remove("on");
-  elStick.firstChild.style.transform = "";
-};
 canvasEl.addEventListener("pointerup", releaseStick);
 canvasEl.addEventListener("pointercancel", releaseStick);
+canvasEl.addEventListener("lostpointercapture", releaseStick);
 
 // Zoom: the mouse wheel over the scene, + and - (= and _ too, same keys), or two fingers pinching
 // (a second finger ends the walking stick)
@@ -5220,7 +5236,7 @@ githubLogin.querySelector("[data-copy]").addEventListener("click", (e) => {
   }, () => {});
 });
 elInput.addEventListener("focus", () => {
-  Object.keys(keys).forEach((k) => (keys[k] = false));
+  clearMovement();
   if (!MOBILE) elInput.placeholder = "Esc or empty Enter to walk…";
 });
 elInput.addEventListener("blur", () => !MOBILE && (elInput.placeholder = idlePlaceholder));
@@ -6246,31 +6262,31 @@ function loop() {
   updateFireflies();
   let dx = 0,
     dz = 0;
-  if (keys.arrowup || keys.w) {
-    dz -= 1;
-    dir = "up";
-  }
-  if (keys.arrowdown || keys.s) {
-    dz += 1;
-    dir = "down";
-  }
-  if (keys.arrowleft || keys.a) {
-    dx -= 1;
-    dir = "left";
-  }
-  if (keys.arrowright || keys.d) {
-    dx += 1;
-    dir = "right";
-  }
-  if (stick.x || stick.z) {
-    dx = stick.x;
-    dz = stick.z;
-    // facing follows the stronger axis
-    dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "right" : "left") : dz > 0 ? "down" : "up";
-  }
-  if (gamePaused || wall.isOpen() || travelling) {
-    dx = 0;
-    dz = 0;
+  if (movementBlocked()) {
+    clearMovement();
+  } else {
+    if (keys.arrowup || keys.w) {
+      dz -= 1;
+      dir = "up";
+    }
+    if (keys.arrowdown || keys.s) {
+      dz += 1;
+      dir = "down";
+    }
+    if (keys.arrowleft || keys.a) {
+      dx -= 1;
+      dir = "left";
+    }
+    if (keys.arrowright || keys.d) {
+      dx += 1;
+      dir = "right";
+    }
+    if (stick.x || stick.z) {
+      dx = stick.x;
+      dz = stick.z;
+      // facing follows the stronger axis
+      dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? "right" : "left") : dz > 0 ? "down" : "up";
+    }
   }
   const run = keys.shift || stick.mag > 0.9;
   leaveFinishedRide();
