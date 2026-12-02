@@ -109,6 +109,7 @@
 - A single room, `lobby`: `?room=` is gone and the server refuses other room names, so nobody can open extra rooms to run up the bill.
 
 ### Fixed
+- **No more hitch when a fish jumps or a stone skips**: the rings and drops of a splash were thrown away with their shaders, and the next splash built them again, stopping the game for up to 150 ms, several times a minute. They are kept and used again.
 - The coffee and the cigarette now stay in your hand while you sit on the ground (C), for you and for everyone who sees you.
 - **One character per browser**: opening the game in a second tab used to put a second copy of you in the room (and play the radio twice). Now the newest tab takes the character over; the older one pauses and offers **play here** to take it back.
 - **Wall notes follow your name**: changing your name in the game left your notes on the wall signed with the old one. They are signed again with the new name.
