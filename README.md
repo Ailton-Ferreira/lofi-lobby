@@ -86,7 +86,8 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | Owls | Two code-drawn owls: between visits each sits on a perch picked from the room's clock (`roomNow()`), so perching sends no messages; head visits use the cats' heartbeat lottery (`{ t: "owl" }`), one animal per head | [`src/owl.js`](src/owl.js) |
 | Rock, paper, scissors | Two players close by, in the same scene; the room keeps the secret picks and every invite and match in its storage, and tells only the two players (`worker/rps.js`, `src/rps.js`); the rules are a pure, tested module (`src/rps-rules.js`) | [ADR 018](docs/adr/018-private-rock-paper-scissors.md) |
 | Links and likes on a profile | GitHub (the proven login, only when its owner ticks it), a LinkedIn handle and one `https` site, checked by the same rules on both sides (`worker/links.js`); a like is a row of `profile_likes` in D1 whose primary key is the pair of accounts, so one per account | [ADR 019](docs/adr/019-profile-links-and-likes.md) |
-| Graphics quality | Client-side **settings panel** (`#quality`) and **L** preset toggle (`full` / `low` / `custom`), persisted in `localStorage`: dynamic shadows, lighting effects, rain particles, ambient animations, 75% resolution, and 30 fps cap | [ADR 020](docs/adr/020-client-side-graphics-quality.md) |
+| Graphics quality | Client-side **settings panel** (`#quality`) and **L** preset toggle (`full` / `low` / `custom`), persisted in `localStorage`: dynamic shadows, lighting effects, rain particles, ambient animations, the see-through circle, 75% resolution, and 30 fps cap | [ADR 020](docs/adr/020-client-side-graphics-quality.md) |
+| See-through | Inside a circle around your trainer, what stands in front of you (nearer the camera, over your feet) is drawn half see-through, fading to the edge: a dither in the materials' shaders (`src/see-through.js`), so nothing is sorted and the ground is never cut | [ADR 021](docs/adr/021-see-through-around-your-trainer.md) |
 | News (The Lobby Gazette) | A newsstand in the town opens a newspaper: every merged pull request with its author and banner (required by a CI check), and the top contributors with their badge and pull requests, read from GitHub with the contributor counts and kept in the room (`worker/news.js`, `src/news.js`); `GET /api/news`, fresh within 10 minutes, or at once with a signed GitHub webhook | [ADR 022](docs/adr/022-news-board.md) |
 | Town layout | The pond is cut into the town model's tile grid from a plan (`src/town-pond.js`), with an island; the town goes on south with copies of the model's own tiles, pines and flowers; the fair stands on a terrace below the pond | [ADR 023](docs/adr/023-pond-in-the-middle-and-fair-terrace.md) |
 | Town model loading | Production builds include a gzip copy of the FBX. The browser tries that copy first when it supports gzip decompression, then the original FBX, then the code-built town | [ADR 025](docs/adr/025-gzip-town-model.md) |
@@ -120,6 +121,7 @@ src/
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
   garland.js        where a string of lights' bulbs hang from post to post (pure, tested)
   columns.js        which meshes stand over a point, for the height and water rays (tested)
+  see-through.js    half see-through circle around you on what stands in front
 test/               unit tests (npm test)
 public/assets/      Twinleaf FBX model, textures and male/female trainer sheets
 worker/index.js     Worker (static assets + /ws routing) and the Room Durable Object
