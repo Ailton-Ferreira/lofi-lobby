@@ -49,6 +49,7 @@ Open the URL, pick a trainer and press **enter the room**: the click is what let
 | L or the gauge button | **L** toggles low graphics; the gauge button opens graphics settings (shadows, lighting fx, rain detail, ambient animations, 75% resolution, 30 fps cap on phones or always; only for you, remembered) |
 | B, or E (or a tap on the note) by the board | open the message wall: read the notes, like them and pin your own (most liked first, or newest) |
 | E (or a tap on the note) at the pond's edge, facing the water | fish: choose how many minutes to focus; when the time is up a fish bites and you have a minute to press E again and pull it in (everyone sees your line out; the timer is yours). In either scene, each catch has a 20% chance to trigger one shared whale shadow and jump |
+| E (or a tap on the prompt) by a bed on the farm | plant (then pick with 1 / 2 / 3), water, or harvest what you planted; the beds are everyone's and keep growing while you're away |
 | Mouse wheel, + / -, or a pinch on phones | zoom the camera in or out (remembered); the view also fits the window, so a phone held upright or a tall window shows more town |
 | Space | pause the music for you only |
 | Click a name (over a trainer or in the chat) | open that player's profile: their trainer, account number, medals, likes and links; like it (♥), add them as a friend or invite them to a private chat |
@@ -124,11 +125,16 @@ src/
   lake.js           the lake scene, built from the town's pieces
   lake-layout.js    the lake's tile map and where everything stands (pure, tested)
   garland.js        where a string of lights' bulbs hang from post to post (pure, tested)
+  farm.js           the farm scene and its crops, built from the town's pieces
+  farm-layout.js    where the beds and everything else on the farm stand (pure, tested)
+  farm-rules.js     planting, watering, growth and harvest (pure, tested)
+  farm-ui.js        the farm's prompt and seed picker
   columns.js        which meshes stand over a point, for the height and water rays (tested)
   see-through.js    half see-through circle around you on what stands in front
 test/               unit tests (npm test)
 public/assets/      Twinleaf FBX model, textures, trainer sheets and whale artwork
 worker/index.js     Worker (static assets + /ws routing) and the Room Durable Object
+worker/farm.js      the farm's beds in the room
 worker/rooms.js     which room a request is for
 worker/social.js    medals, friends and private chat (methods of the Room)
 worker/rps.js       rock, paper, scissors between two players (methods of the Room)

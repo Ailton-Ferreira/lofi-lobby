@@ -11,6 +11,16 @@ export const SCENES = {
     portals: [
       // the dirt path that leaves the top of the town, between the pines
       { box: { minX: -3, maxX: 3, minZ: -60, maxZ: -46.5 }, to: "lago", arrive: { x: 16, z: 34, dir: "up" } },
+      // the west end of the road in front of the houses, through a gap in the pines
+      { box: { minX: -45, maxX: -29.5, minZ: 13.5, maxZ: 22.5 }, to: "fazenda", arrive: { x: 18, z: 0, dir: "left" } },
+    ],
+  },
+  fazenda: {
+    name: "Fazenda",
+    spawn: { x: 18, z: 0 },
+    portals: [
+      // the path's east end (src/farm-layout.js), back to the west of the town
+      { box: { minX: 24, maxX: 45, minZ: -3.5, maxZ: 3.5 }, to: "lobby", arrive: { x: -23, z: 18, dir: "right" } },
     ],
   },
   lago: {
