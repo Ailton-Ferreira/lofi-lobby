@@ -221,7 +221,7 @@ import { Accounts, primaryEmail } from "./accounts.js";
 import { AdminSessions, sessionCookie, sessionOf } from "./admin.js";
 import { TOWN_GRID, pondPlan } from "../src/town-pond.js";
 import { SCENES } from "../src/scenes.js";
-import { NEWS_FORMAT, NEWS_FRESH_MS, mergedPulls, topContributors, webhookSigned } from "./news.js";
+import { NEWS_FORMAT, NEWS_FRESH_MS, isBundle, mergedPulls, topContributors, webhookSigned } from "./news.js";
 
 const DIRS = ["down", "up", "left", "right"];
 const cleanText = (s, max) =>
@@ -1286,7 +1286,7 @@ export class Room {
       all.push(...list);
       for (const pr of list) {
         const login = typeof pr?.user?.login === "string" ? pr.user.login.toLowerCase() : "";
-        if (pr?.merged_at && GH_LOGIN.test(login)) counts[login] = (counts[login] || 0) + 1;
+        if (pr?.merged_at && GH_LOGIN.test(login) && !isBundle(pr)) counts[login] = (counts[login] || 0) + 1;
       }
       if (list.length < 100) break;
     }

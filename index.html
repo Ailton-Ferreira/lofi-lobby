@@ -3,7 +3,25 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-<title>Lofi Lobby</title>
+  
+<!-- SEO metadata -->
+<title>Lofi Lobby – Cozy Multiplayer Game &amp; Lofi Music</title>
+<meta name="description" content="Explore a cozy pixel art world, listen to lofi music, chat with friends, and relax while studying or working. Join Lofi Lobby and play in your browser." />
+
+<link rel="canonical" href="https://lofilobby.com/" />
+
+<!-- Open Graph -->
+<meta property="og:url" content="https://lofilobby.com/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Lofi Lobby" />
+<meta property="og:title" content="Lofi Lobby – Cozy Multiplayer Game &amp; Lofi Music" />
+<meta property="og:description" content="Explore a relaxing multiplayer pixel art world, listen to lofi music, meet friends and enjoy a cozy online space." />
+
+<!-- Twitter Cards -->
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Lofi Lobby – Cozy Multiplayer Game &amp; Lofi Music" />
+<meta name="twitter:description" content="A cozy online world to relax, listen to lofi music, study, work and connect with friends." />
+  
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Pixelify+Sans:wght@400;500&display=swap" rel="stylesheet" />
 <style>
@@ -23,7 +41,7 @@
   #fps.bad { color: #ff8a7a; }
   .hud-tools { display: flex; gap: 6px; flex-wrap: wrap; }
   #place .hud-tools { margin-top: 10px; }
-  #commands { left: 28px; bottom: 20px; padding: 12px 14px; max-width: min(520px, calc(100vw - 56px)); }
+  #commands { left: 28px; bottom: 20px; padding: 12px 14px; max-width: min(600px, calc(100vw - 56px)); }
   #commands.collapsed { padding: 8px 12px; cursor: pointer; }
   #commands.collapsed:hover { border-color: #ffc95a; }
   #commands.collapsed:hover .cmd-title,
@@ -67,6 +85,8 @@
   #show-ui[data-key]::before { content: attr(data-key); position: absolute; right: 2px; bottom: 1px; font-size: 7px; line-height: 7px; color: #9a9db0; }
   #show-ui[data-key]:hover::before { color: inherit; }
   #show-ui:hover, #show-ui:focus-visible { opacity: 1; border-color: #ffc95a; color: #ffc95a; }
+  #shot-flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 30; transition: opacity .26s ease-out; }
+  #shot-flash.on { opacity: .55; transition: none; }
   /* clean view: hide HUD and floating world labels without stopping the radio */
   body.ui-hidden #place,
   body.ui-hidden #commands,
@@ -94,9 +114,9 @@
   #hint b { display: block; font-weight: 400; color: #ffc95a; margin-bottom: 8px; }
   #hint dl { display: grid; grid-template-columns: auto auto; gap: 4px 14px; margin: 0; }
   #hint dt { color: #F2F2F5; } #hint dd { margin: 0; }
-  #mute { display: inline-grid; place-items: center; vertical-align: middle; width: 22px; height: 22px; padding: 0;
-          color: #F2F2F5; background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; cursor: pointer; pointer-events: auto; }
-  #mute:hover, #mute.on { border-color: #ffc95a; color: #ffc95a; }
+  #mute, #alerts { display: inline-grid; place-items: center; vertical-align: middle; width: 22px; height: 22px; padding: 0;
+                  color: #F2F2F5; background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.16); border-radius: 6px; cursor: pointer; pointer-events: auto; }
+  #mute:hover, #mute.on, #alerts:hover, #alerts.on { border-color: #ffc95a; color: #ffc95a; }
   #volume { width: 64px; height: 14px; margin: 0 0 0 8px; vertical-align: middle; accent-color: #ffc95a; cursor: pointer; pointer-events: auto; }
   @media (pointer: coarse) { #volume { display: none; } } /* phones use the device volume */
   #chat { right: 20px; top: 20px; bottom: 20px; width: 320px; display: flex; flex-direction: column; }
@@ -121,6 +141,12 @@
   #send { display: grid; place-items: center; width: 42px; flex-shrink: 0; color: #1b1406; background: #ffc95a; border: 0; border-radius: 6px; padding: 0; cursor: pointer; }
   #send:hover { background: #ffd47a; }
   #send:active { transform: translateY(1px); }
+  /* new lines below while you read old ones: a pill over the box, a click goes down to them */
+  #new-msgs { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 1; font: inherit; font-size: 11px;
+              line-height: 14px; padding: 5px 12px; color: #1b1406; background: #ffc95a; border: 0; border-radius: 999px;
+              box-shadow: 0 2px 10px rgba(0,0,0,.45); cursor: pointer; white-space: nowrap; }
+  #new-msgs:hover { background: #ffd47a; }
+  #new-msgs[hidden] { display: none; }
   #chat input::placeholder { color: #9a9db0; }
   /* bubble + arrow as a single shape (clip-path): one background, no double
      transparency where the arrow meets the bubble; the outline comes from the shape's drop-shadow */
@@ -191,6 +217,8 @@
   /* mentions: "@name" in bold in that player's colour; a message that names you is highlighted (only for you) */
   :is(#msgs, #msgs-local) .m b.at, .bubble b.at { font-weight: 400; color: var(--name, #ffc95a); }
   :is(#msgs, #msgs-local) .m.mention { margin: 0 -8px; padding: 6px 8px 6px 6px; border-left: 2px solid #ffc95a; border-radius: 4px; background: rgba(255,201,90,.14); }
+  /* your own messages: a faint blue tint (only you see it), apart from a mention's yellow */
+  :is(#msgs, #msgs-local) .m.mine { margin: 0 -8px; padding: 6px 8px; border-radius: 4px; background: rgba(143,184,255,.06); }
   .bubble.mention span { background: rgba(70,52,12,.92); box-shadow: inset 0 0 0 1px #ffc95a; }
   #at-list { display: flex; flex-direction: column; gap: 2px; margin: 0 16px -6px; padding: 6px; border-radius: 6px;
              background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.14); }
@@ -364,7 +392,7 @@
   <div class="hud-tools" id="account">
     <button id="account-btn" type="button" aria-label="log in"></button>
     <button id="friends-btn" type="button" aria-label="friends" hidden></button>
-    <button id="mute" type="button" title="mute (M)" aria-label="mute"></button><input id="volume" type="range" min="0" max="100" step="5" title="volume" aria-label="volume" />
+    <button id="alerts" type="button" title="mute alerts (Shift+M)" aria-label="mute alerts"></button><button id="mute" type="button" title="mute radio (M)" aria-label="mute radio"></button><input id="volume" type="range" min="0" max="100" step="5" title="volume" aria-label="volume" />
     <span id="admin" hidden>
       <button data-action="previous" aria-label="previous song">⏮</button>
       <button data-action="restart" aria-label="restart the song">↺</button>
@@ -389,6 +417,7 @@
     <button id="respawn" type="button" aria-label="back to the spawn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
     <button id="fullscreen" type="button" data-key="F" aria-label="full screen" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
     <button id="hide-ui" type="button" data-key="H" aria-label="hide interface"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button id="screenshot" type="button" data-key="K" aria-label="take a photo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-2h6l2 2h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
     <button id="quality" type="button" data-key="L" aria-label="graphics (L: low mode)" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 15 4-5"/><circle cx="12" cy="15" r="1.4"/></svg></button>
     <button id="chat-side" type="button" aria-label="move the chat to the other side"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h13M17 4l3 3-3 3M17 17H4M7 14l-3 3 3 3"/></svg></button>
     <button id="pause-btn" type="button" aria-label="pause"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5v14M15 5v14"/></svg></button>
@@ -396,6 +425,7 @@
   </div>
 </div>
 <button id="show-ui" class="glass" type="button" data-key="H" aria-label="show interface" title="show interface (H)" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/></svg></button>
+<div id="shot-flash" aria-hidden="true"></div>
 <form id="admin-login" class="glass" hidden autocomplete="off"><b>admin login</b>
   <input type="password" placeholder="password" aria-label="admin password" />
   <div><button type="button" data-cancel>cancel</button><button type="submit">log in</button></div>
@@ -408,8 +438,8 @@
 </div>
 <button id="sit-prompt" type="button" hidden><span class="key">press <kbd>E</kbd> to sit</span><span class="tap">tap to sit</span></button>
 <div id="hint" class="glass" hidden><b>shortcuts</b>
-  <dl><dt>WASD / arrows</dt><dd>walk</dd><dt>Shift</dt><dd>run</dd><dt>Enter</dt><dd>chat</dd><dt>N</dt><dd>day / night / auto</dd><dt>R</dt><dd>weather: clear / rain / snow</dd>
-  <dt>C</dt><dd>sit on the ground / get up</dd><dt>E</dt><dd>sit / stand up (near a bench)</dd><dt>E</dt><dd>fish: a focus timer (at the pond's edge)</dd><dt>T</dt><dd>skip a stone (by the pond)</dd><dt>Q</dt><dd>coffee / cigarette (laptop / book too when sitting)</dd><dt>G</dt><dd>switch trainer</dd><dt>B</dt><dd>message wall</dd><dt>F</dt><dd>full screen</dd><dt>M</dt><dd>mute</dd><dt>X</dt><dd>christmas: automatic / always / off</dd><dt>H</dt><dd>hide interface</dd><dt>+ / - / 0</dt><dd>zoom (or scroll)</dd><dt>1 – 6</dt><dd>emote over your head</dd><dt>1 2 3</dt><dd>rock / paper / scissors (in a game: click a name to challenge)</dd><dt>L</dt><dd>low graphics (lighter)</dd><dt>P</dt><dd>frames per second</dd><dt>Space</dt><dd>pause</dd></dl></div>
+  <dl><dt>WASD / arrows</dt><dd>walk</dd><dt>Shift</dt><dd>run</dd><dt>Enter</dt><dd>chat</dd><dt>N</dt><dd>day / night / auto / real</dd><dt>R</dt><dd>weather: clear / rain / snow</dd>
+  <dt>C</dt><dd>sit on the ground / get up</dd><dt>E</dt><dd>sit / stand up (near a bench)</dd><dt>E</dt><dd>fish: a focus timer (at the pond's edge)</dd><dt>T</dt><dd>skip a stone (by the pond)</dd><dt>Q</dt><dd>coffee / cigarette (laptop / book too when sitting)</dd><dt>G</dt><dd>switch trainer</dd><dt>B</dt><dd>message wall</dd><dt>F</dt><dd>full screen</dd><dt>M</dt><dd>mute radio</dd><dt>Shift + M</dt><dd>mute alerts</dd><dt>X</dt><dd>christmas: automatic / always / off</dd><dt>H</dt><dd>hide interface</dd><dt>K</dt><dd>take a photo</dd><dt>+ / - / 0</dt><dd>zoom (or scroll)</dd><dt>1 – 6</dt><dd>emote over your head</dd><dt>1 2 3</dt><dd>rock / paper / scissors (in a game: click a name to challenge)</dd><dt>L</dt><dd>low graphics (lighter)</dd><dt>P</dt><dd>frames per second</dd><dt>Space</dt><dd>pause</dd></dl></div>
 <!-- the radio's YouTube player: it plays the music, out of sight (its sound controls are in the top card) -->
 <div id="yt-holder" aria-hidden="true"><div id="yt"></div></div>
 <a id="github" class="glass" href="https://github.com/YudiG12/lofi-lobby" target="_blank" rel="noopener" aria-label="contribute to the game on GitHub: it's open source"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>contribute to the game:<br>it's open source!</span></a>
@@ -418,6 +448,7 @@
   <header><b>chat</b></header>
   <div id="msgs"></div>
   <div id="msgs-local" hidden></div>
+  <button id="new-msgs" type="button" hidden></button>
   <form><input id="msg" maxlength="140" autocomplete="off" placeholder="press enter to talk…" /><button id="send" type="submit" title="send" aria-label="send"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></form>
 </div>
 <div id="enter">
@@ -451,12 +482,29 @@
     const m = isMuted();
     muteBtn.innerHTML = SPEAKER + (m ? '<path d="m22 9-6 6M16 9l6 6"/></svg>' : '<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>');
     muteBtn.classList.toggle("on", m);
-    muteBtn.title = m ? "unmute (M)" : "mute (M)";
-    muteBtn.setAttribute("aria-label", m ? "unmute" : "mute");
+    muteBtn.title = m ? "unmute radio (M)" : "mute radio (M)";
+    muteBtn.setAttribute("aria-label", m ? "unmute radio" : "mute radio");
   };
   const toggleMute = () => { setMuted(!isMuted()); drawMute(); };
   drawMute();
   muteBtn.addEventListener("click", toggleMute);
+  // alerts: mentions and fishing sounds, independent of the radio mute
+  const alertsBtn = document.querySelector("#alerts");
+  const BELL = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>';
+  const isAlertsMuted = () => { try { return localStorage.getItem("alerts-muted") === "1"; } catch { return false; } };
+  const drawAlerts = () => {
+    const m = isAlertsMuted();
+    alertsBtn.innerHTML = BELL + (m ? '<path d="M2 2l20 20"/></svg>' : '</svg>');
+    alertsBtn.classList.toggle("on", m);
+    alertsBtn.title = m ? "unmute alerts (Shift+M)" : "mute alerts (Shift+M)";
+    alertsBtn.setAttribute("aria-label", m ? "unmute alerts" : "mute alerts");
+  };
+  const toggleAlerts = () => {
+    try { localStorage.setItem("alerts-muted", isAlertsMuted() ? "0" : "1"); } catch {}
+    drawAlerts();
+  };
+  drawAlerts();
+  alertsBtn.addEventListener("click", () => { toggleAlerts(); alertsBtn.blur(); });
   // volume: only for you, remembered; moving the slider while muted unmutes
   const volumeInput = document.querySelector("#volume");
   volumeInput.value = getVolume();
@@ -467,7 +515,9 @@
   volumeInput.addEventListener("change", () => volumeInput.blur()); // so the arrow keys go back to walking
   addEventListener("keydown", (e) => {
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
-    if (!typing && !e.repeat && e.key.toLowerCase() === "m") toggleMute();
+    if (typing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "m") return;
+    if (e.shiftKey) toggleAlerts();
+    else toggleMute();
   });
   // full screen: only for you (browser feature); hidden where it's unsupported (e.g. iPhone Safari)
   const fsBtn = document.querySelector("#fullscreen");
@@ -620,6 +670,15 @@
   };
   hideUiBtn.addEventListener("click", () => { setUiHidden(true); hideUiBtn.blur(); });
   showUiBtn.addEventListener("click", () => { setUiHidden(false); showUiBtn.blur(); });
+  const shotBtn = document.querySelector("#screenshot");
+  shotBtn.addEventListener("click", () => { window.takeScreenshot?.(); shotBtn.blur(); });
+  addEventListener("keydown", (e) => {
+    const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+    const modalOpen = !pauseScreen.hidden || !!document.querySelector("#wall:not([hidden]), #news:not([hidden]), #admin-login:not([hidden]), #github-login:not([hidden]), .social-card:not([hidden])");
+    if (!typing && !modalOpen && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "k") {
+      window.takeScreenshot?.();
+    }
+  });
   const commandsCard = document.querySelector("#commands");
   const commandsCloseBtn = document.querySelector("#commands-close");
   let commandsCollapsed = false;
