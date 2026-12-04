@@ -3,7 +3,8 @@
   left: 24px;
   top: 56%;
   transform: translateY(-50%);
-  width: min(520px, calc(100vw - 48px));
+  /* reserves ~360px on the far side so the panel never slides under the chat (320px + margins) */
+  width: min(520px, calc(100vw - 420px));
   /* keeps the panel's top edge below the player info card (#place, top-left) */
   max-height: calc(100vh - 380px);
   overflow-y: auto;
@@ -50,4 +51,8 @@ body.chat-left #arcade { left: auto; right: 24px; }
 /* on touch screens the chat is a bottom sheet: ride above it while it is open */
 @media (pointer: coarse) {
   body:has(#chat.open) #arcade { bottom: calc(46vh + env(safe-area-inset-bottom) + 12px); }
+}
+/* with the chat hidden the panel can use the whole width again */
+@media (min-width: 721px) and (pointer: fine) {
+  body:has(#chat[hidden]) #arcade { width: min(520px, calc(100vw - 48px)); }
 }

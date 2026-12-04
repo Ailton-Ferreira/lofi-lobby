@@ -3,7 +3,8 @@
   left: 24px;
   top: 56%;
   transform: translateY(-50%);
-  width: min(560px, calc(100vw - 48px));
+  /* reserves ~360px on the far side so the panel never slides under the chat (320px + margins) */
+  width: min(560px, calc(100vw - 420px));
   /* keeps the panel's top edge below the player info card (#place, top-left) */
   max-height: min(720px, calc(100vh - 380px));
   display: flex;
@@ -67,4 +68,8 @@ body.chat-left #dojo { left: auto; right: 24px; }
 /* on touch screens the chat is a bottom sheet: ride above it while it is open */
 @media (pointer: coarse) {
   body:has(#chat.open) #dojo { bottom: calc(46vh + env(safe-area-inset-bottom) + 12px); }
+}
+/* with the chat hidden the panel can use the whole width again */
+@media (min-width: 721px) {
+  body:has(#chat[hidden]) #dojo { width: min(560px, calc(100vw - 48px)); }
 }
