@@ -653,11 +653,11 @@ export function createCabinInterior() {
   // South exit doorway mat
   group.add(makeBox(own, 4.4, 0.07, 2.0, matDoorMat, 0, 0.035, 12.2, 0, 0, 0, false));
 
-  // Corner indoor potted tree (north-west corner)
-  group.add(makeBox(own, 1.5, 1.4, 1.5, matPillowRust, -15.2, 0.7, -11.2));
-  group.add(makeBox(own, 0.42, 2.3, 0.42, matBark, -15.2, 2.3, -11.2));
-  group.add(makeBox(own, 2.2, 1.7, 2.2, matGreen, -15.2, 3.9, -11.2));
-  group.add(makeBox(own, 1.5, 1.2, 1.5, matSofaCloth, -15.2, 5.0, -11.2));
+  // Corner indoor potted tree (north-east corner, balancing the hearth side)
+  group.add(makeBox(own, 1.5, 1.4, 1.5, matPillowRust, 15.2, 0.7, -11.2));
+  group.add(makeBox(own, 0.42, 2.3, 0.42, matBark, 15.2, 2.3, -11.2));
+  group.add(makeBox(own, 2.2, 1.7, 2.2, matGreen, 15.2, 3.9, -11.2));
+  group.add(makeBox(own, 1.5, 1.2, 1.5, matSofaCloth, 15.2, 5.0, -11.2));
 
   // ---- FOGUEIRA / LAREIRA RÚSTICA (West wall, x = -15.4, z = -2.6) ----
   const hearth = new THREE.Group();

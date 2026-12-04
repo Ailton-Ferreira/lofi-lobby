@@ -31,7 +31,7 @@ export const CABIN_INTERIOR = {
     { id: "coffee-table", x: -6.8, z: -2.2, w: 4.2, d: 2.6 },
     { id: "sofa-main", x: 5.2, z: 3.8, w: 8.4, d: 2.8 },
     { id: "sofa-side", x: 14.6, z: -1.8, w: 2.8, d: 6.4 },
-    { id: "plant-corner", x: -15.2, z: -11.2, w: 2.2, d: 2.2 },
+    { id: "plant-corner", x: 15.2, z: -11.2, w: 2.2, d: 2.2 },
     // PC desks in the south wing: two on the west wall, two on the east wall
     { id: "pc-w1", x: -15.05, z: 6.5, w: 0.95, d: 1.75 },
     { id: "pc-w2", x: -15.05, z: 10.5, w: 0.95, d: 1.75 },
