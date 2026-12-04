@@ -35,8 +35,9 @@ import { POND, SOUTH, TILE, pondPlan, pathTile } from "./town-pond.js";
 import { cellAt as lakeCellAt, lakeLayout, PIER_Y } from "./lake-layout.js";
 import { createCafe, dressCafeFront } from "./cafe.js";
 import { createCabinInterior } from "./lake-cabin.js";
-import { CABIN_INTERIOR, isCabinInteriorFree, isCabinPcSeat } from "./lake-cabin-layout.js";
+import { CABIN_INTERIOR, isCabinInteriorFree, isCabinGameSeat, isCabinPcSeat } from "./lake-cabin-layout.js";
 import { createPythonDojo } from "./python-dojo.js";
+import { createSpaceShooter } from "./space-shooter.js";
 import "./scenes.css";
 import { createOwl, OWLS } from "./owl.js";
 import { createLucario, LUCARIO_NEAR } from "./lucario.js";
@@ -4568,7 +4569,8 @@ addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && k === "q") cycleHold();
   // a quick tap on a move key can end before the next frame: stand up right away
-  if (!typing && !gamePaused && mySeat >= 0 && !strappedIn() && MOVE_KEYS[k]) {
+  // (not while the space shooter owns the arrows)
+  if (!typing && !gamePaused && mySeat >= 0 && !strappedIn() && MOVE_KEYS[k] && !spaceGame.isOpen()) {
     dir = MOVE_KEYS[k];
     standUp(true, FACING[dir]);
   }
@@ -5137,6 +5139,12 @@ const dojo = createPythonDojo({
   isOverlayBlocked: () => gamePaused || wall.isOpen() || telescope.isOpen(),
   standUp: () => standUp(),
 });
+// sitting on a cabin floor cushion opens the retro space shooter (single-player)
+const spaceGame = createSpaceShooter({
+  isActive: () => sceneId === "cabana" && isCabinGameSeat(mySeat),
+  isOverlayBlocked: () => gamePaused || wall.isOpen() || telescope.isOpen(),
+  standUp: () => standUp(),
+});
 const MULTIPLAYER = true;
 if (MULTIPLAYER) {
   connect();
@@ -5605,7 +5613,7 @@ function updateSitPrompt(action, seat) {
     const s = seatSpot(seat);
     if (s) {
       target = { x: s.x, y: s.y + 5.2, z: s.z };
-      label = s.table ? "play" : "sit";
+      label = s.table || s.play ? "play" : "sit";
     }
   }
   sitPrompt.hidden = !target;
@@ -5832,7 +5840,7 @@ try { chatHidden = !MOBILE && localStorage.getItem("chat-hidden") === "1"; } cat
 if (chatHidden) elChat.hidden = true;
 // Enter opens the chat; Esc leaves it
 addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !typing() && !chatHidden && !document.activeElement?.closest?.("#ttt")) {
+  if (e.key === "Enter" && !typing() && !chatHidden && !spaceGame.isOpen() && !document.activeElement?.closest?.("#ttt")) {
     e.preventDefault();
     elInput.focus();
   } else if (e.key === "Escape" && typing()) elInput.blur();
@@ -7495,6 +7503,7 @@ function loop() {
   updateOthers(dt);
   ttt.update(dt, dayAmount, waterUniforms.uTime.value);
   dojo.update();
+  spaceGame.update();
 
   // smooth the height so it doesn't jitter on small terrain steps
   pos.y = THREE.MathUtils.lerp(

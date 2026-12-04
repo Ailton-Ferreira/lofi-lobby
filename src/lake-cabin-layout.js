@@ -47,9 +47,9 @@ export const CABIN_INTERIOR = {
     // Side loveseat facing the hearth & rug
     { id: "sofa-side-n", x: 13.9, y: 1.05, z: -3.0, dir: "left" },
     { id: "sofa-side-s", x: 13.9, y: 1.05, z: -0.6, dir: "left" },
-    // Floor cushions right in front of the game console
-    { id: "cushion-p1", x: 3.4, y: 0.38, z: -3.2, dir: "up" },
-    { id: "cushion-p2", x: 7.0, y: 0.38, z: -3.2, dir: "up" },
+    // Floor cushions right in front of the game console (sit here to play)
+    { id: "cushion-p1", x: 3.4, y: 0.38, z: -3.2, dir: "up", play: true },
+    { id: "cushion-p2", x: 7.0, y: 0.38, z: -3.2, dir: "up", play: true },
     // PC desks in the south wing: two on the west wall, two on the east wall
     { id: "pc-1", x: -14.0, y: 0.55, z: 6.5, dir: "left" },
     { id: "pc-2", x: -14.0, y: 0.55, z: 10.5, dir: "left" },
@@ -61,6 +61,11 @@ export const CABIN_INTERIOR = {
 // numeric seat index -> true for the four PC stations (pc-1..pc-4)
 export function isCabinPcSeat(index) {
   return typeof CABIN_INTERIOR.seats[index]?.id === "string" && CABIN_INTERIOR.seats[index].id.startsWith("pc-");
+}
+
+// numeric seat index -> true for the floor cushions by the game console
+export function isCabinGameSeat(index) {
+  return typeof CABIN_INTERIOR.seats[index]?.id === "string" && CABIN_INTERIOR.seats[index].id.startsWith("cushion-");
 }
 
 export function isCabinInteriorFree(x, z, radius = 0.72) {

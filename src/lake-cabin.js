@@ -153,7 +153,7 @@ function wovenRugTexture() {
   });
 }
 
-// Animated pixel-art retro CRT TV screen (16-bit side-scrolling cozy game loop)
+// Animated pixel-art retro CRT TV screen (16-bit duck-whack pond loop)
 function createRetroTvScreen() {
   const cv = Object.assign(document.createElement("canvas"), { width: 32, height: 24 });
   const c = cv.getContext("2d");
@@ -162,39 +162,86 @@ function createRetroTvScreen() {
   tex.generateMipmaps = false;
   tex.colorSpace = THREE.SRGBColorSpace;
 
+  const WATER_Y = 15;
+  const HOLES = [6, 16, 26];
+  const PERIOD = 36; // ticks per duck cycle
+  const HIT_AT = 15; // tick inside the cycle when the mallet lands
+
+  const px = (x, y, w, h, col) => ((c.fillStyle = col), c.fillRect(x | 0, y | 0, w, h));
+
+  const drawDuck = (cx, top, squashed) => {
+    if (squashed) {
+      // flattened duck + hit stars
+      px(cx - 2, WATER_Y - 4, 5, 3, "#ffd93b");
+      px(cx - 1, WATER_Y - 5, 3, 1, "#ffd93b");
+      px(cx + 2, WATER_Y - 6, 1, 1, "#fff3a0");
+      px(cx - 3, WATER_Y - 6, 1, 1, "#fff3a0");
+      px(cx, WATER_Y - 7, 1, 1, "#fff3a0");
+      return;
+    }
+    // head
+    px(cx - 1, top, 3, 3, "#ffd93b");
+    px(cx + 1, top + 1, 1, 1, "#241a10"); // eye
+    px(cx, top + 3, 2, 1, "#ff9d2e"); // beak
+    // body + wing
+    px(cx - 2, top + 3, 5, 4, "#ffd93b");
+    px(cx - 1, top + 4, 2, 2, "#f0b52e");
+    // tail
+    px(cx - 4, top + 4, 2, 2, "#f0b52e");
+    // feet on the water line
+    px(cx - 1, WATER_Y - 1, 1, 1, "#ff9d2e");
+    px(cx + 1, WATER_Y - 1, 1, 1, "#ff9d2e");
+  };
+
+  const drawMallet = (cx, raised) => {
+    const headY = raised ? 1 : 5;
+    px(cx - 1, headY, 3, 3, "#b8bec8"); // mallet head
+    px(cx - 1, headY, 3, 1, "#dfe4ec"); // head highlight
+    px(cx, headY + 3, 1, raised ? 5 : 3, "#8a5a2e"); // handle
+  };
+
   const drawFrame = (t) => {
+    const tick = Math.floor(t * 12);
     // Twilight purple-blue retro sky
-    c.fillStyle = "#1d2247";
-    c.fillRect(0, 0, 32, 14);
-    c.fillStyle = "#39376e";
-    c.fillRect(0, 9, 32, 6);
-    // Scrolling stars & moon
-    c.fillStyle = "#ffe89a";
-    c.fillRect(25, 3, 3, 3);
+    px(0, 0, 32, WATER_Y, "#1d2247");
+    px(0, 9, 32, WATER_Y - 9, "#39376e");
+    // Moon & drifting stars
+    px(25, 3, 3, 3, "#ffe89a");
     c.fillStyle = "#9fd8ff";
-    const starShift = Math.floor(t * 2) % 32;
+    const starShift = tick % 32;
     c.fillRect((4 + starShift) % 32, 3, 1, 1);
     c.fillRect((14 + starShift) % 32, 6, 1, 1);
     c.fillRect((20 + starShift) % 32, 2, 1, 1);
-    // Scrolling pixel hills & grass platform
-    const scroll = Math.floor(t * 6) % 16;
-    c.fillStyle = "#2f7a57";
-    c.fillRect(0, 15, 32, 9);
-    c.fillStyle = "#56b868";
-    c.fillRect(0, 15, 32, 2);
-    // Scrolling blocks / coins
-    for (let x = -scroll; x < 36; x += 16) {
-      c.fillStyle = "#d9923b";
-      c.fillRect(x + 8, 10, 3, 3);
-      c.fillStyle = "#ffdf6b";
-      c.fillRect(x + 9, 11, 1, 1);
+    // Pond water with scrolling wave glints
+    px(0, WATER_Y, 32, 24 - WATER_Y, "#2b6f8f");
+    px(0, WATER_Y, 32, 2, "#3f93b5");
+    c.fillStyle = "#7fd0e8";
+    const waveShift = tick % 16;
+    for (let x = -waveShift; x < 36; x += 8) c.fillRect(x + 2, WATER_Y + 4, 3, 1);
+
+    // Three duck holes, staggered so at most one mallet is up at a time
+    for (let i = 0; i < HOLES.length; i++) {
+      const cx = HOLES[i];
+      const phase = (tick + i * 12) % PERIOD;
+      // duck pops up (0-5), idles (5-15), gets bonked (15-20), splashes away (20-24)
+      if (phase < 5) {
+        drawDuck(cx, WATER_Y - 1 - Math.round(((phase + 1) / 5) * 6), false);
+      } else if (phase < 15) {
+        drawDuck(cx, WATER_Y - 7, false);
+      } else if (phase < 20) {
+        drawDuck(cx, WATER_Y - 4, true);
+      } else if (phase < 24 && phase % 2 === 0) {
+        px(cx - 2, WATER_Y - 1, 1, 1, "#bfeefb");
+        px(cx + 2, WATER_Y - 2, 1, 1, "#bfeefb");
+        px(cx, WATER_Y - 3, 1, 1, "#d8f6ff");
+      }
+      // ripple around the hole
+      px(cx - 2, WATER_Y, 5, 1, "#9fd8ff");
+      // mallet swings in just before the hit and stays down through it
+      if (phase >= HIT_AT - 2 && phase <= HIT_AT + 3) {
+        drawMallet(cx, phase < HIT_AT);
+      }
     }
-    // Little bouncing pixel hero character
-    const jump = Math.max(0, Math.round(Math.sin(t * 5) * 4));
-    c.fillStyle = "#ff5b6b";
-    c.fillRect(7, 12 - jump, 3, 3);
-    c.fillStyle = "#ffe0b2";
-    c.fillRect(7, 11 - jump, 3, 1);
     // Subtle CRT scanlines
     c.fillStyle = "rgba(0,0,0,0.18)";
     for (let y = 0; y < 24; y += 2) c.fillRect(0, y, 32, 1);

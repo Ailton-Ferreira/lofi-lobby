@@ -13,144 +13,144 @@ const SAVE_KEY = "python-dojo";
 
 const LEVELS = [
   {
-    title: "hello, python",
-    blurb: "print() writes text to the screen. Text goes between quotes.",
-    starter: '# greet the lobby\nprint("...")\n',
-    expected: "Hello, Lofi Lobby!",
-    hint: 'print("Hello, Lofi Lobby!")',
+    title: "olá, python",
+    blurb: 'print() escreve texto na tela. Troque o "..." pela saudação — a saída precisa ser exata.',
+    starter: '# cumprimente o lobby\nprint("...")\n',
+    expected: "Olá, Lofi Lobby!",
+    hint: 'print("Olá, Lofi Lobby!")',
   },
   {
-    title: "variables",
-    blurb: "A variable stores a value. Change score to 100 and print it.",
-    starter: "score = 0  # TODO: make it 100\nprint(score)\n",
+    title: "variáveis",
+    blurb: "Uma variável guarda um valor. Mude score para 100 e imprima.",
+    starter: "score = 0  # TODO: faça ser 100\nprint(score)\n",
     expected: "100",
     hint: "score = 100\nprint(score)",
   },
   {
-    title: "math",
-    blurb: "Python does the math for you: + - * / and ** (power).",
-    starter: "# TODO: print the result of 17 * 23\nprint(0)\n",
+    title: "matemática",
+    blurb: "O Python faz a conta pra você: + - * / e ** (potência).",
+    starter: "# TODO: imprima o resultado de 17 * 23\nprint(0)\n",
     expected: "391",
     hint: "print(17 * 23)",
   },
   {
     title: "strings",
-    blurb: 'Strings join with +. Fix the order so it prints "Ada Lovelace".',
-    starter: 'first = "Ada"\nlast = "Lovelace"\nprint(last + " " + first)  # TODO: swap the order\n',
+    blurb: 'Strings juntam com +. Conserte a ordem para imprimir "Ada Lovelace".',
+    starter: 'first = "Ada"\nlast = "Lovelace"\nprint(last + " " + first)  # TODO: troque a ordem\n',
     expected: "Ada Lovelace",
     hint: 'first = "Ada"\nlast = "Lovelace"\nprint(first + " " + last)',
   },
   {
-    title: "types",
-    blurb: "type() tells you what kind of value something is.",
-    starter: "x = 3.14\n# TODO: print the type of x\nprint(0)\n",
+    title: "tipos",
+    blurb: "type() diz que tipo de valor algo é.",
+    starter: "x = 3.14\n# TODO: imprima o tipo de x\nprint(0)\n",
     expected: "<class 'float'>",
     hint: "x = 3.14\nprint(type(x))",
   },
   {
-    title: "booleans",
-    blurb: "Comparisons (== != > < >= <=) make True or False; and/or combine them.",
-    starter: '# TODO: print whether 10 > 5 and 3 == 3\nprint("...")\n',
+    title: "booleanos",
+    blurb: "Comparações (== != > < >= <=) geram True ou False; and/or combinam.",
+    starter: '# TODO: imprima se 10 > 5 e 3 == 3\nprint("...")\n',
     expected: "True",
     hint: "print(10 > 5 and 3 == 3)",
   },
   {
     title: "if / else",
-    blurb: "if runs code only when a condition is true; else covers the rest.",
-    starter: 'temperature = 35\n# TODO: print "hot" if temperature >= 30, else "mild"\nprint("...")\n',
-    expected: "hot",
-    hint: 'temperature = 35\nif temperature >= 30:\n    print("hot")\nelse:\n    print("mild")',
+    blurb: "if roda código só quando a condição é verdadeira; else cobre o resto.",
+    starter: 'temperature = 35\n# TODO: imprima "quente" se temperature >= 30, senão "morno"\nprint("...")\n',
+    expected: "quente",
+    hint: 'temperature = 35\nif temperature >= 30:\n    print("quente")\nelse:\n    print("morno")',
   },
   {
     title: "if / elif / else",
-    blurb: "elif chains more conditions. First true one wins.",
-    starter: 'score = 87\n# TODO: print "A" for 90+, "B" for 80+, else "C"\nprint("...")\n',
+    blurb: "elif encadeia mais condições. A primeira verdadeira vence.",
+    starter: 'score = 87\n# TODO: imprima "A" para 90+, "B" para 80+, senão "C"\nprint("...")\n',
     expected: "B",
     hint: 'score = 87\nif score >= 90:\n    print("A")\nelif score >= 80:\n    print("B")\nelse:\n    print("C")',
   },
   {
-    title: "for range",
-    blurb: "for repeats a block for each item. range(1, 6) counts 1 to 5.",
-    starter: "# TODO: print the numbers 1 to 5, one per line\n",
+    title: "for com range",
+    blurb: "for repete um bloco para cada item. range(1, 6) conta de 1 a 5.",
+    starter: "# TODO: imprima os números de 1 a 5, um por linha\n",
     expected: "1\n2\n3\n4\n5",
     hint: "for n in range(1, 6):\n    print(n)",
   },
   {
-    title: "for over a list",
-    blurb: "for also walks through lists, one item at a time.",
-    starter: 'colors = ["red", "green", "blue"]\n# TODO: print each color on its own line\n',
-    expected: "red\ngreen\nblue",
-    hint: 'colors = ["red", "green", "blue"]\nfor c in colors:\n    print(c)',
+    title: "for numa lista",
+    blurb: "for também percorre listas, um item por vez.",
+    starter: 'colors = ["vermelho", "verde", "azul"]\n# TODO: imprima cada cor em uma linha\n',
+    expected: "vermelho\nverde\nazul",
+    hint: 'colors = ["vermelho", "verde", "azul"]\nfor c in colors:\n    print(c)',
   },
   {
-    title: "range steps",
-    blurb: "range(start, stop, step) can skip numbers.",
-    starter: "# TODO: print the even numbers 2, 4, 6, 8\n",
+    title: "passos do range",
+    blurb: "range(início, fim, passo) pode pular números.",
+    starter: "# TODO: imprima os pares 2, 4, 6, 8\n",
     expected: "2\n4\n6\n8",
     hint: "for n in range(2, 10, 2):\n    print(n)",
   },
   {
-    title: "while loops",
-    blurb: "while repeats while a condition stays true. Change the variable or it never ends!",
-    starter: 'n = 3\n# TODO: while n > 0, print n and count down; then print "go!"\n',
-    expected: "3\n2\n1\ngo!",
-    hint: 'n = 3\nwhile n > 0:\n    print(n)\n    n -= 1\nprint("go!")',
+    title: "while",
+    blurb: "while repete enquanto a condição for verdadeira. Mude a variável ou nunca acaba!",
+    starter: 'n = 3\n# TODO: enquanto n > 0, imprima n e diminua; depois imprima "vai!"\n',
+    expected: "3\n2\n1\nvai!",
+    hint: 'n = 3\nwhile n > 0:\n    print(n)\n    n -= 1\nprint("vai!")',
   },
   {
-    title: "functions",
-    blurb: "def names a reusable block. It returns a value with return.",
-    starter: "# TODO: define triple(x) that returns x * 3, then print triple(14)\n",
+    title: "funções",
+    blurb: "def dá nome a um bloco reutilizável. Ele retorna um valor com return.",
+    starter: "# TODO: defina triple(x) que retorna x * 3, e imprima triple(14)\n",
     expected: "42",
     hint: "def triple(x):\n    return x * 3\n\nprint(triple(14))",
   },
   {
-    title: "two arguments",
-    blurb: "Functions can take more than one argument, separated by commas.",
-    starter: "# TODO: define add(a, b) returning a + b, then print add(20, 22)\n",
+    title: "dois argumentos",
+    blurb: "Funções podem receber mais de um argumento, separados por vírgula.",
+    starter: "# TODO: defina add(a, b) retornando a + b, e imprima add(20, 22)\n",
     expected: "42",
     hint: "def add(a, b):\n    return a + b\n\nprint(add(20, 22))",
   },
   {
     title: "f-strings",
-    blurb: 'An f-string puts variables inside text: f"Hi {name}!"',
-    starter: 'name = "Lua"\nage = 16\n# TODO: print "Lua is 16 years old" using an f-string\nprint("...")\n',
-    expected: "Lua is 16 years old",
-    hint: 'name = "Lua"\nage = 16\nprint(f"{name} is {age} years old")',
+    blurb: 'Uma f-string coloca variáveis dentro do texto: f"Oi {name}!"',
+    starter: 'name = "Lua"\nage = 16\n# TODO: imprima "Lua tem 16 anos" com uma f-string\nprint("...")\n',
+    expected: "Lua tem 16 anos",
+    hint: 'name = "Lua"\nage = 16\nprint(f"{name} tem {age} anos")',
   },
   {
-    title: "f-string math",
-    blurb: "Inside an f-string you can do math and format: {price * 2:.2f}",
-    starter: 'price = 19.99\n# TODO: print "Total: $39.98" with an f-string\nprint("...")\n',
-    expected: "Total: $39.98",
-    hint: 'price = 19.99\nprint(f"Total: ${price * 2:.2f}")',
+    title: "conta na f-string",
+    blurb: "Dentro de uma f-string dá pra fazer conta e formatar: {price * 2:.2f}",
+    starter: 'price = 19.99\n# TODO: imprima "Total: R$39.98" com uma f-string\nprint("...")\n',
+    expected: "Total: R$39.98",
+    hint: 'price = 19.99\nprint(f"Total: R${price * 2:.2f}")',
   },
   {
-    title: "indexing",
-    blurb: "Lists are ordered. nums[0] is the first item, nums[-1] the last.",
-    starter: "nums = [4, 8, 15, 16, 23, 42]\n# TODO: print the first plus the last number\nprint(0)\n",
+    title: "indexação",
+    blurb: "Listas são ordenadas. nums[0] é o primeiro item, nums[-1] o último.",
+    starter: "nums = [4, 8, 15, 16, 23, 42]\n# TODO: imprima o primeiro mais o último número\nprint(0)\n",
     expected: "46",
     hint: "nums = [4, 8, 15, 16, 23, 42]\nprint(nums[0] + nums[-1])",
   },
   {
     title: "append",
-    blurb: "append() adds an item to the end of a list.",
-    starter: 'fruits = ["apple", "banana"]\n# TODO: add "cherry", then print the last fruit\nprint("...")\n',
-    expected: "cherry",
-    hint: 'fruits = ["apple", "banana"]\nfruits.append("cherry")\nprint(fruits[-1])',
+    blurb: "append() adiciona um item no fim de uma lista.",
+    starter: 'fruits = ["maçã", "banana"]\n# TODO: adicione "cereja" e imprima a última fruta\nprint("...")\n',
+    expected: "cereja",
+    hint: 'fruits = ["maçã", "banana"]\nfruits.append("cereja")\nprint(fruits[-1])',
   },
   {
-    title: "dictionaries",
-    blurb: 'A dict stores key: value pairs. Look values up with person["key"].',
-    starter: 'person = {"name": "Ana", "age": 30}\n# TODO: print "Ana is 30" with an f-string\nprint("...")\n',
-    expected: "Ana is 30",
-    hint: "person = {\"name\": \"Ana\", \"age\": 30}\nprint(f'{person[\"name\"]} is {person[\"age\"]}')",
+    title: "dicionários",
+    blurb: 'Um dict guarda pares chave: valor. Consulte com person["chave"].',
+    starter: 'person = {"name": "Ana", "age": 30}\n# TODO: imprima "Ana tem 30" com uma f-string\nprint("...")\n',
+    expected: "Ana tem 30",
+    hint: "person = {\"name\": \"Ana\", \"age\": 30}\nprint(f'{person[\"name\"]} tem {person[\"age\"]}')",
   },
   {
-    title: "string methods",
-    blurb: "strip() removes spaces on the ends; upper() shouts.",
-    starter: 'msg = "  hello world  "\n# TODO: print it stripped and uppercase\nprint("...")\n',
-    expected: "HELLO WORLD",
-    hint: 'msg = "  hello world  "\nprint(msg.strip().upper())',
+    title: "métodos de string",
+    blurb: "strip() tira os espaços das pontas; upper() grita.",
+    starter: 'msg = "  olá mundo  "\n# TODO: imprima sem espaços e em maiúsculas\nprint("...")\n',
+    expected: "OLÁ MUNDO",
+    hint: 'msg = "  olá mundo  "\nprint(msg.strip().upper())',
   },
 ];
 
@@ -185,10 +185,10 @@ export function createPythonDojo({ isActive, isOverlayBlocked, standUp }) {
   });
 
   const header = element("header");
-  const title = element("h2", "", "python dojo");
+  const title = element("h2", "", "dojo de python");
   title.id = "dojo-title";
   const levelLabel = element("span", "level", "");
-  const up = element("button", "stand", "stand up");
+  const up = element("button", "stand", "levantar");
   const key = element("kbd", "", "E");
   key.setAttribute("aria-hidden", "true");
   up.append(key);
@@ -216,17 +216,19 @@ export function createPythonDojo({ isActive, isOverlayBlocked, standUp }) {
 
   const footer = element("footer");
   const status = element("span", "status", "");
-  const hintBtn = element("button", "hint", "hint");
+  const hintBtn = element("button", "hint", "dica");
   hintBtn.onclick = () => {
     hintBtn.blur();
     editor.value = LEVELS[level].hint + "\n";
     editor.focus();
   };
-  const resetBtn = element("button", "reset", "reset");
+  const resetBtn = element("button", "reset", "resetar");
   resetBtn.onclick = () => { resetBtn.blur(); editor.value = LEVELS[level].starter; };
-  const runBtn = element("button", "run", "run  ctrl+enter");
+  const runBtn = element("button", "run", "rodar  ctrl+enter");
   runBtn.onclick = () => { runBtn.blur(); run(); };
-  footer.append(status, hintBtn, resetBtn, runBtn);
+  const nextBtn = element("button", "next", "próxima ▸");
+  nextBtn.onclick = () => { nextBtn.blur(); if (level < LEVELS.length - 1) showLevel(level + 1); };
+  footer.append(status, hintBtn, resetBtn, runBtn, nextBtn);
 
   root.append(header, lesson, dots, editor, output, footer);
   document.body.append(root);
@@ -246,12 +248,13 @@ export function createPythonDojo({ isActive, isOverlayBlocked, standUp }) {
     editor.value = l.starter;
     output.textContent = "";
     status.textContent = "";
-    levelLabel.textContent = `level ${i + 1}/${LEVELS.length}`;
+    levelLabel.textContent = `nível ${i + 1}/${LEVELS.length}`;
+    nextBtn.disabled = i >= LEVELS.length - 1 || !progress.done[i];
     dots.replaceChildren(...LEVELS.map((_, j) => {
       const b = element("button", `dot${progress.done[j] ? " done" : ""}${j === i ? " here" : ""}${j > i && !progress.done[j - 1] ? " locked" : ""}`);
       b.type = "button";
       b.disabled = j > i && !progress.done[j - 1];
-      b.setAttribute("aria-label", `level ${j + 1}${progress.done[j] ? ", done" : ""}`);
+      b.setAttribute("aria-label", `nível ${j + 1}${progress.done[j] ? ", feito" : ""}`);
       b.title = LEVELS[j].title;
       b.onclick = () => { b.blur(); if (!b.disabled) showLevel(j); };
       return b;
@@ -261,7 +264,7 @@ export function createPythonDojo({ isActive, isOverlayBlocked, standUp }) {
   async function ensurePyodide() {
     if (pyodide) return pyodide;
     if (!pyodideLoading) {
-      status.textContent = "starting python… (first run downloads it)";
+      status.textContent = "iniciando python… (o primeiro run baixa ele)";
       pyodideLoading = (async () => {
         await new Promise((resolve, reject) => {
           const s = document.createElement("script");
@@ -290,36 +293,38 @@ export function createPythonDojo({ isActive, isOverlayBlocked, standUp }) {
     runBtn.disabled = true;
     const l = LEVELS[level];
     output.textContent = "";
-    status.textContent = "running…";
+    status.textContent = "rodando…";
     try {
       const py = await ensurePyodide();
       let out = "";
       let err = "";
-      py.setStdout({ batched: (t) => (out += t) });
-      py.setStderr({ batched: (t) => (err += t) });
+      // pyodide's batched stdout delivers one line per call, without the "\n"
+      py.setStdout({ batched: (t) => (out += t + "\n") });
+      py.setStderr({ batched: (t) => (err += t + "\n") });
       await py.runPythonAsync(editor.value);
       const got = out.replace(/\n+$/, "");
       const want = l.expected.replace(/\n+$/, "");
       if (got === want) {
-        status.textContent = "correct! nice.";
+        status.textContent = "certo! boa.";
         status.classList.add("ok");
         if (!progress.done[level]) {
           progress.done[level] = true;
           save();
         }
+        nextBtn.disabled = level >= LEVELS.length - 1;
         // refresh dots in place
         [...dots.children].forEach((d, j) => {
           d.classList.toggle("done", !!progress.done[j]);
           if (j === level + 1 && !progress.done[j]) d.disabled = false;
         });
       } else {
-        status.textContent = err ? "python raised an error ↓" : "not quite — check the output ↓";
+        status.textContent = err ? "o python deu erro ↓" : "quase — confira o output ↓";
         status.classList.remove("ok");
       }
-      output.textContent = (err ? err + "\n" : "") + (out ? `→ ${out}` : "(no output)") +
-        (!err && got !== want ? `\n\nexpected:\n${want}` : "");
+      output.textContent = (err ? err + "\n" : "") + (out ? `→ ${out}` : "(sem saída)") +
+        (!err && got !== want ? `\n\nesperado:\n${want}` : "");
     } catch (e) {
-      status.textContent = "couldn't run python";
+      status.textContent = "não consegui rodar python";
       status.classList.remove("ok");
       output.textContent = String(e?.message || e);
     } finally {
